@@ -1,6 +1,6 @@
 package com.giatchan.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.giatchan.security.TokenStore;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -17,56 +17,87 @@ import java.util.*;
 @CrossOrigin(origins = "*")
 public class AuthController {
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
+    private final JdbcTemplate jdbcTemplate;
+    private final TokenStore tokenStore;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
+
+    public AuthController(JdbcTemplate jdbcTemplate, TokenStore tokenStore) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.tokenStore = tokenStore;
+    }
 
     // 1. API DANG NHAP (/api/login)
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
-        String phone = (String) body.get("phone");
-        String password = (String) body.get("password");
+        String phone = body.get("phone") != null ? body.get("phone").toString().trim() : "";
+        String password = body.get("password") != null ? body.get("password").toString() : "";
 
-        List<Map<String, Object>> users = jdbcTemplate.queryForList(
+        if (phone.isEmpty() || password.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập đầy đủ SĐT và mật khẩu!"));
+        }
+        if (!phone.matches("^0\\d{8,10}$")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Số điện thoại không hợp lệ!"));
+        }
+
+        var users = jdbcTemplate.queryForList(
                 "SELECT * FROM users WHERE phone = ?", phone
         );
-
         if (users.isEmpty()) {
-            return ResponseEntity.status(400).body(Map.of("error", "Sai Số điện thoại hoặc Mật khẩu!"));
+            return ResponseEntity.status(400).body(Map.of("error", "Sai SĐT hoặc Mật khẩu!"));
         }
 
-        Map<String, Object> user = users.get(0);
-        String storedHash = (String) user.get("password");
+        var user = users.get(0);
+        String storedPass = (String) user.get("password");
+        boolean isMatch = storedPass != null && (storedPass.startsWith("$2")
+                ? passwordEncoder.matches(password, storedPass)
+                : password.equals(storedPass));
 
-        if (!passwordEncoder.matches(password, storedHash)) {
-            return ResponseEntity.status(400).body(Map.of("error", "Sai Số điện thoại hoặc Mật khẩu!"));
+        if (!isMatch) {
+            return ResponseEntity.status(400).body(Map.of("error", "Sai SĐT hoặc Mật khẩu!"));
         }
 
-        String role = user.get("role") != null
-                ? user.get("role").toString().toUpperCase()
-                : "STAFF";
+        Long id = ((Number) user.get("id")).longValue();
+        String name = String.valueOf(user.get("name"));
+        String role = user.get("role") != null ? user.get("role").toString().toUpperCase() : "STAFF";
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("message", "Đăng nhập thành công");
-        response.put("id", user.get("id"));
-        response.put("name", user.get("name"));
-        response.put("phone", user.get("phone"));
-        response.put("role", role);
+        String token = tokenStore.createSession(id, name, phone, role);
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(Map.of(
+                "message", "Đăng nhập thành công!",
+                "token", token,
+                "user", Map.of("id", id, "name", name, "phone", phone, "role", role)
+        ));
+    }
+
+    // 1b. API DANG XUAT (/api/logout)
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(@RequestHeader(value = "Authorization", required = false) String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            tokenStore.removeSession(authHeader.substring(7).trim());
+        }
+        return ResponseEntity.ok(Map.of("message", "Đã đăng xuất thành công!"));
     }
 
     // 2. API DANG KY TAI KHOAN (/api/register)
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody Map<String, Object> body) {
-        String phone = (String) body.get("phone");
-        String name = (String) body.get("name");
-        String password = (String) body.get("password");
-        String role = body.get("role") != null ? body.get("role").toString().toUpperCase() : "STAFF";
+        String phone = body.get("phone") != null ? body.get("phone").toString().trim() : "";
+        String name = body.get("name") != null ? body.get("name").toString().trim() : "";
+        String password = body.get("password") != null ? body.get("password").toString() : "";
+        String role = body.get("role") != null ? body.get("role").toString().trim().toUpperCase() : "STAFF";
 
-        List<Map<String, Object>> existing = jdbcTemplate.queryForList(
-                "SELECT * FROM users WHERE phone = ?", phone
+        if (phone.isEmpty() || name.isEmpty() || password.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập đầy đủ họ tên, SĐT và mật khẩu!"));
+        }
+        if (!phone.matches("^0\\d{8,10}$")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Số điện thoại không hợp lệ!"));
+        }
+        if (password.length() < 6) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Mật khẩu phải có ít nhất 6 ký tự!"));
+        }
+
+        var existing = jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE phone = ?", phone
         );
         if (!existing.isEmpty()) {
             return ResponseEntity.status(400).body(Map.of("error", "Số điện thoại này đã được đăng ký!"));
@@ -89,8 +120,11 @@ public class AuthController {
     // 3. API LAY SO DIA CHI KHACH HANG (/api/addresses)
     @GetMapping("/addresses")
     public ResponseEntity<?> getAddresses(@RequestParam("phone") String phone) {
-        List<Map<String, Object>> results = jdbcTemplate.queryForList(
-                "SELECT id, address_text AS text FROM saved_addresses WHERE phone = ?", phone
+        if (phone == null || phone.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng cung cấp số điện thoại!"));
+        }
+        var results = jdbcTemplate.queryForList(
+                "SELECT id, address_text AS text FROM saved_addresses WHERE phone = ?", phone.trim()
         );
         return ResponseEntity.ok(results);
     }
@@ -98,8 +132,12 @@ public class AuthController {
     // 4. API THEM DIA CHI MOI (/api/addresses)
     @PostMapping("/addresses")
     public ResponseEntity<?> addAddress(@RequestBody Map<String, Object> body) {
-        String phone = (String) body.get("phone");
-        String text = (String) body.get("text");
+        String phone = body.get("phone") != null ? body.get("phone").toString().trim() : "";
+        String text = body.get("text") != null ? body.get("text").toString().trim() : "";
+
+        if (phone.isEmpty() || text.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập đầy đủ SĐT và địa chỉ!"));
+        }
 
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {

@@ -1,10 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import logoImg from "./assets/favicon.png";
 
 // ==========================================
 // 1. CẤU HÌNH KẾT NỐI & TRẠNG THÁI KHO MỚI
 // ==========================================
 const API_BASE = "";
+const ORDER_PAGE_SIZE = 10;
+const EXPENSE_PAGE_SIZE = 8;
 
 const STATUS_CONFIG = {
   NEED_PICKUP: {
@@ -33,6 +35,37 @@ const STATUS_CONFIG = {
 const generateCode = (prefix) =>
   prefix + new Date().getTime().toString().slice(-4);
 
+const formatDate = (dateString) => {
+  if (!dateString) return "---";
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return "---";
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+};
+
+const mapOrderRow = (o) => ({
+  db_id: o.id,
+  id: o.order_code,
+  name: o.customer_name,
+  phone: o.customer_phone || "",
+  address: o.address || "",
+  items: o.items,
+  total: new Intl.NumberFormat("vi-VN").format(o.total_amount) + "đ",
+  rawTotal: Number(o.total_amount) || 0,
+  status: o.status,
+  date: formatDate(o.created_at),
+  rawCreatedAt: o.created_at,
+});
+
+const mapTxRow = (t) => ({
+  db_id: t.id,
+  id: t.trans_code,
+  type: t.type,
+  amount: Number(t.amount) || 0,
+  desc: t.description,
+  date: formatDate(t.created_at),
+  rawCreatedAt: t.created_at,
+});
+
 const parseItems = (rawItems) => {
   let isAgent = false;
   let str = rawItems || "";
@@ -55,21 +88,50 @@ const parseItems = (rawItems) => {
 // 2. COMPONENT CHÍNH (DASHBOARD V14 STYLE)
 // ==========================================
 export default function AdminDashboard() {
+  // Trạng thái phiên đăng nhập (Token + User)
+  const [authToken, setAuthToken] = useState(
+    () => localStorage.getItem("auth_token") || "",
+  );
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("auth_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loginForm, setLoginForm] = useState({ phone: "", password: "" });
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+
   const [activeTab, setActiveTab] = useState("DASHBOARD");
 
+  // Dữ liệu tổng quan & danh mục
   const [orders, setOrders] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [priceList, setPriceList] = useState([]);
   const [staffList, setStaffList] = useState([]);
   const [inventory, setInventory] = useState([]);
-  const [savedAddresses, setSavedAddresses] = useState([]);
 
-  // Tài khoản đang đăng nhập trên Web (Đồng bộ trực tiếp với bảng users trong MySQL)
-  const [selectedUserPhone, setSelectedUserPhone] = useState(() => {
-    return localStorage.getItem("web_active_phone") || "0333041030";
+  // Phân trang từ Server cho Tab Kho & Đơn Hàng
+  const [orderPage, setOrderPage] = useState(1);
+  const [pagedOrders, setPagedOrders] = useState({
+    content: [],
+    page: 1,
+    totalPages: 1,
+    totalItems: 0,
   });
-  const [showUserMenu, setShowUserMenu] = useState(false);
 
+  // Phân trang từ Server cho Tab Lịch Sử Chi Tiêu
+  const [expensePage, setExpensePage] = useState(1);
+  const [pagedExpenses, setPagedExpenses] = useState({
+    content: [],
+    page: 1,
+    totalPages: 1,
+    totalItems: 0,
+  });
+
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [expenseSearch, setExpenseSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -104,27 +166,39 @@ export default function AdminDashboard() {
     position: "Nhân viên tiếp nhận",
   });
 
-  // Tìm thông tin người dùng hiện tại từ danh sách MySQL trả về
-  const currentUser = staffList.find((u) => u.phone === selectedUserPhone) ||
-    staffList[0] || {
-      name: "Sếp Quản Lý",
-      phone: "0333041030",
-      role: "ADMIN",
-    };
+  const currentUser = authUser || {
+    name: "Người dùng",
+    phone: "",
+    role: "STAFF",
+  };
+  const isAdmin = (currentUser.role || "STAFF").toUpperCase() === "ADMIN";
 
-  const isAdmin = (currentUser.role || "ADMIN").toUpperCase() === "ADMIN";
-
-  const handleSelectUser = (user) => {
-    setSelectedUserPhone(user.phone);
-    localStorage.setItem("web_active_phone", user.phone);
+  const clearSession = useCallback((msg) => {
+    localStorage.removeItem("auth_token");
+    localStorage.removeItem("auth_user");
+    setAuthToken("");
+    setAuthUser(null);
     setShowUserMenu(false);
-    showToast(`👤 Đã chuyển sang tài khoản: ${user.name} (${user.role})`);
-  };
+    if (msg) setLoginError(msg);
+  }, []);
 
-  const formatDate = (dateString) => {
-    const d = new Date(dateString);
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-  };
+  // Hàm bọc AJAX tự động gửi kèm Bearer Token & xử lý 401/403
+  const authFetch = useCallback(
+    async (url, options = {}) => {
+      const headers = {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.headers || {}),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      };
+      const res = await fetch(`${API_BASE}${url}`, { ...options, headers });
+      if (res.status === 401) {
+        clearSession("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!");
+      }
+      return res;
+    },
+    [authToken, clearSession],
+  );
+
   const getFormattedDate = (dateStr) => {
     if (!dateStr) return null;
     const [y, m, d] = dateStr.split("-");
@@ -134,88 +208,199 @@ export default function AdminDashboard() {
     new Intl.NumberFormat("vi-VN").format(amount || 0) + "đ";
 
   // ==========================================
-  // 3. KẾT NỐI MÁY CHỦ (API FETCH)
+  // 3. ĐĂNG NHẬP & ĐĂNG XUẤT
   // ==========================================
-  const loadData = () => {
-    fetch(`${API_BASE}/api/orders`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!Array.isArray(data)) return;
-        const formatted = data.map((o) => ({
-          db_id: o.id,
-          id: o.order_code,
-          name: o.customer_name,
-          phone: o.customer_phone || "",
-          address: o.address || "",
-          items: o.items,
-          total: new Intl.NumberFormat("vi-VN").format(o.total_amount) + "đ",
-          rawTotal: Number(o.total_amount) || 0,
-          status: o.status,
-          date: formatDate(o.created_at),
-          rawCreatedAt: o.created_at,
-        }));
-        setOrders(formatted);
-      })
-      .catch(() => {});
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError("");
+    const phone = loginForm.phone.trim();
+    const password = loginForm.password;
 
-    fetch(`${API_BASE}/api/transactions`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!Array.isArray(data)) return;
-        const formatted = data.map((t) => ({
-          db_id: t.id,
-          id: t.trans_code,
-          type: t.type,
-          amount: Number(t.amount) || 0,
-          desc: t.description,
-          date: formatDate(t.created_at),
-          rawCreatedAt: t.created_at,
-        }));
-        setTransactions(formatted);
-      })
-      .catch(() => {});
+    if (!phone || !password) {
+      setLoginError("Vui lòng nhập đầy đủ số điện thoại và mật khẩu!");
+      return;
+    }
+    if (!/^0\d{8,10}$/.test(phone)) {
+      setLoginError("Số điện thoại không đúng định dạng (bắt đầu bằng 0, 9–11 số)!");
+      return;
+    }
 
-    fetch(`${API_BASE}/api/prices`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setPriceList(data);
-      })
-      .catch(() => {});
-
-    fetch(`${API_BASE}/api/staff`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const normalized = data.map((u) => ({
-            ...u,
-            role: (u.role || "STAFF").toUpperCase(),
-          }));
-          setStaffList(normalized);
-        }
-      })
-      .catch(() => {});
-
-    fetch(`${API_BASE}/api/inventory`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setInventory(data);
-      })
-      .catch(() => {});
-
-    fetch(`${API_BASE}/api/addresses`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setSavedAddresses(data);
-      })
-      .catch(() => {});
+    setLoginLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.error || "Đăng nhập thất bại!");
+        return;
+      }
+      const userObj = {
+        ...data.user,
+        role: (data.user?.role || "STAFF").toUpperCase(),
+      };
+      localStorage.setItem("auth_token", data.token);
+      localStorage.setItem("auth_user", JSON.stringify(userObj));
+      setAuthToken(data.token);
+      setAuthUser(userObj);
+      setLoginForm({ phone: "", password: "" });
+      showToast(`👋 Xin chào ${userObj.name} (${userObj.role})!`);
+    } catch {
+      setLoginError("Không thể kết nối tới máy chủ Backend!");
+    } finally {
+      setLoginLoading(false);
+    }
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  const handleLogout = async () => {
+    try {
+      await authFetch("/api/logout", { method: "POST" });
+    } catch {
+      // Bỏ qua lỗi mạng khi đăng xuất
+    }
+    clearSession("");
+  };
 
   // ==========================================
-  // 4. CÁC HÀM XỬ LÝ NGHIỆP VỤ (CÓ KIỂM TRA QUYỀN)
+  // 4. KẾT NỐI MÁY CHỦ (AJAX Promise.all & PHÂN TRANG SERVER)
+  // ==========================================
+  const loadPagedOrders = useCallback(
+    async (page = orderPage, status = statusFilter, q = searchQuery) => {
+      if (!authToken) return;
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          size: String(ORDER_PAGE_SIZE),
+          status,
+          q: q.trim(),
+        });
+        const res = await authFetch(`/api/orders?${params.toString()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.content)) {
+          setPagedOrders({
+            content: data.content.map(mapOrderRow),
+            page: data.page || page,
+            totalPages: Math.max(1, data.totalPages || 1),
+            totalItems: data.totalItems || 0,
+          });
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    },
+    [authToken, authFetch, orderPage, statusFilter, searchQuery],
+  );
+
+  const loadPagedExpenses = useCallback(
+    async (page = expensePage, q = expenseSearch) => {
+      if (!authToken) return;
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          size: String(EXPENSE_PAGE_SIZE),
+          type: "OUT",
+          q: q.trim(),
+        });
+        const res = await authFetch(`/api/transactions?${params.toString()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.content)) {
+          setPagedExpenses({
+            content: data.content.map(mapTxRow),
+            page: data.page || page,
+            totalPages: Math.max(1, data.totalPages || 1),
+            totalItems: data.totalItems || 0,
+          });
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    },
+    [authToken, authFetch, expensePage, expenseSearch],
+  );
+
+  const loadData = useCallback(async () => {
+    if (!authToken) return;
+    try {
+      const [ordersRes, txRes, pricesRes, staffRes, invRes] = await Promise.all([
+        authFetch("/api/orders"),
+        authFetch("/api/transactions"),
+        authFetch("/api/prices"),
+        authFetch("/api/staff"),
+        authFetch("/api/inventory"),
+      ]);
+
+      if (ordersRes.ok) {
+        const data = await ordersRes.json();
+        if (Array.isArray(data)) setOrders(data.map(mapOrderRow));
+      }
+      if (txRes.ok) {
+        const data = await txRes.json();
+        if (Array.isArray(data)) setTransactions(data.map(mapTxRow));
+      }
+      if (pricesRes.ok) {
+        const data = await pricesRes.json();
+        if (Array.isArray(data)) setPriceList(data);
+      }
+      if (staffRes.ok) {
+        const data = await staffRes.json();
+        if (Array.isArray(data)) {
+          setStaffList(
+            data.map((u) => ({
+              ...u,
+              role: (u.role || "STAFF").toUpperCase(),
+            })),
+          );
+        }
+      }
+      if (invRes.ok) {
+        const data = await invRes.json();
+        if (Array.isArray(data)) setInventory(data);
+      }
+    } catch {
+      showToast("❌ Không thể tải dữ liệu từ máy chủ.");
+    }
+  }, [authToken, authFetch]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    const timer = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [authToken, loadData]);
+
+  // Nạp lại phân trang Đơn hàng từ Server khi đổi trang / tìm kiếm / bộ lọc
+  useEffect(() => {
+    if (!authToken) return;
+    const timer = setTimeout(() => {
+      loadPagedOrders(orderPage, statusFilter, searchQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [authToken, orderPage, statusFilter, searchQuery, loadPagedOrders]);
+
+  // Nạp lại phân trang Phiếu chi từ Server khi đổi trang / tìm kiếm
+  useEffect(() => {
+    if (!authToken) return;
+    const timer = setTimeout(() => {
+      loadPagedExpenses(expensePage, expenseSearch);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [authToken, expensePage, expenseSearch, loadPagedExpenses]);
+
+  const refreshAll = async () => {
+    await Promise.all([
+      loadData(),
+      loadPagedOrders(orderPage, statusFilter, searchQuery),
+      loadPagedExpenses(expensePage, expenseSearch),
+    ]);
+  };
+
+  // ==========================================
+  // 5. CÁC HÀM XỬ LÝ NGHIỆP VỤ (VALIDATE + XỬ LÝ LỖI SERVER)
   // ==========================================
   const handleProductOrQtyChange = (field, value) => {
     const updated = { ...newOrder, [field]: value };
@@ -223,8 +408,8 @@ export default function AdminDashboard() {
       const selectedItem = priceList.find(
         (p) => p.name === updated.serviceName,
       );
-      const price = selectedItem ? parseInt(selectedItem.price) : 0;
-      const quantity = parseInt(updated.qty) || 1;
+      const price = selectedItem ? parseInt(selectedItem.price, 10) : 0;
+      const quantity = parseInt(updated.qty, 10) || 1;
       updated.total = price * quantity;
     }
     setNewOrder(updated);
@@ -236,14 +421,13 @@ export default function AdminDashboard() {
     const cleanPhone = phoneVal.replace(/\D/g, "");
 
     if (cleanPhone.length >= 9) {
-      fetch(`${API_BASE}/api/addresses?phone=${encodeURIComponent(cleanPhone)}`)
-        .then((res) => res.json())
+      authFetch(`/api/addresses?phone=${encodeURIComponent(cleanPhone)}`)
+        .then((res) => (res.ok ? res.json() : []))
         .then((data) => {
           if (Array.isArray(data) && data.length > 0) {
+            const latest = data[data.length - 1];
             const latestAddr =
-              data[data.length - 1].address_text ||
-              data[data.length - 1].address ||
-              "";
+              latest.text || latest.address_text || latest.address || "";
             if (latestAddr) {
               setNewOrder((prev) => ({
                 ...prev,
@@ -257,184 +441,245 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleCreateOrder = (e) => {
+  const handleCreateOrder = async (e) => {
     e.preventDefault();
-    if (!newOrder.name) return showToast("⚠️ Vui lòng nhập Tên khách hàng!");
-    if (!newOrder.serviceName || newOrder.qty <= 0)
-      return showToast("⚠️ Chọn dịch vụ và nhập số lượng!");
+    const cleanName = newOrder.name.trim();
+    const cleanPhone = newOrder.phone.replace(/\D/g, "");
+    const cleanAddress = newOrder.address.trim();
+    const totalNum = parseInt(newOrder.total, 10) || 0;
+
+    if (!cleanName) return showToast("⚠️ Vui lòng nhập Tên khách hàng!");
+    if (cleanPhone && !/^0\d{8,10}$/.test(cleanPhone)) {
+      return showToast("⚠️ Số điện thoại khách hàng không hợp lệ!");
+    }
+    if (!newOrder.serviceName || Number(newOrder.qty) <= 0) {
+      return showToast("⚠️ Vui lòng chọn dịch vụ và nhập số lượng lớn hơn 0!");
+    }
+    if (totalNum <= 0) {
+      return showToast("⚠️ Thành tiền đơn hàng phải lớn hơn 0!");
+    }
 
     const typePrefix =
       newOrder.customerType === "AGENT" ? "[ĐIỂM THU] " : "[KHÁCH LẺ] ";
-    const notePart = newOrder.note ? ` - Ghi chú: ${newOrder.note}` : "";
+    const notePart = newOrder.note.trim()
+      ? ` - Ghi chú: ${newOrder.note.trim()}`
+      : "";
     const itemsFormatted = `${typePrefix}${newOrder.qty} ${newOrder.serviceName}${notePart}`;
-
-    const cleanPhone = newOrder.phone.replace(/\D/g, "");
-    const cleanAddress = newOrder.address.trim();
 
     const payload = {
       order_code: generateCode("DH"),
-      customer_name: newOrder.name.trim(),
+      customer_name: cleanName,
       customer_phone: cleanPhone,
       address: cleanAddress,
       items: itemsFormatted,
-      total_amount: parseInt(newOrder.total) || 0,
+      total_amount: totalNum,
     };
 
-    fetch(`${API_BASE}/api/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error();
+    try {
+      const res = await authFetch("/api/orders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showToast(`❌ ${data.error || "Lỗi lưu đơn hàng!"}`);
+      }
 
-        // Tự động lưu địa chỉ thật của khách vào bảng saved_addresses trong MySQL
-        if (cleanAddress) {
-          fetch(`${API_BASE}/api/addresses`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              phone: cleanPhone || newOrder.name.trim().slice(0, 20),
-              address_text: cleanAddress,
-              address: cleanAddress,
-            }),
-          }).catch(() => {});
-        }
+      // Tự động lưu địa chỉ thật vào bảng saved_addresses (khớp key "text" ở AuthController)
+      if (cleanAddress) {
+        authFetch("/api/addresses", {
+          method: "POST",
+          body: JSON.stringify({
+            phone: cleanPhone || cleanName.slice(0, 20),
+            text: cleanAddress,
+          }),
+        }).catch(() => {});
+      }
 
-        showToast("✅ Đã tiếp nhận đơn & lưu địa chỉ khách hàng!");
-        loadData();
-        setNewOrder({
-          name: "",
-          phone: "",
-          address: "",
-          customerType: "LE",
-          serviceName: "",
-          qty: 1,
-          total: 0,
-          note: "",
-        });
-        setActiveTab("WAREHOUSE");
-      })
-      .catch(() => showToast("❌ Lỗi lưu đơn hàng."));
+      showToast("✅ Đã tiếp nhận đơn & lưu địa chỉ khách hàng!");
+      setNewOrder({
+        name: "",
+        phone: "",
+        address: "",
+        customerType: "LE",
+        serviceName: "",
+        qty: 1,
+        total: 0,
+        note: "",
+      });
+      setOrderPage(1);
+      await refreshAll();
+      setActiveTab("WAREHOUSE");
+    } catch {
+      showToast("❌ Lỗi kết nối khi lưu đơn hàng.");
+    }
   };
 
-  const changeStatus = (dbId, orderId, newStatus) => {
+  const handleAddTransaction = async (type, amount, desc) => {
+    const cleanAmount = parseInt(amount.toString().replace(/\D/g, ""), 10) || 0;
+    const payload = {
+      trans_code: generateCode(type === "IN" ? "THU" : "CHI"),
+      type,
+      amount: cleanAmount,
+      description: desc.trim(),
+    };
+    const res = await authFetch("/api/transactions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Không thể ghi sổ quỹ!");
+    }
+    await refreshAll();
+    return data;
+  };
+
+  const changeStatus = async (dbId, orderId, newStatus) => {
     if (!isAdmin) {
       return showToast(
         "🔒 Tài khoản Nhân viên (STAFF) chỉ được xem và thêm đơn, không có quyền trả hàng!",
       );
     }
-    fetch(`${API_BASE}/api/orders/${dbId}/status`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ newStatus }),
-    }).then(() => {
+    try {
+      const res = await authFetch(`/api/orders/${dbId}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ newStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showToast(`❌ ${data.error || "Không thể cập nhật trạng thái!"}`);
+      }
+
       if (newStatus === "COMPLETED") {
-        const order = orders.find((o) => o.db_id === dbId);
+        const order =
+          orders.find((o) => o.db_id === dbId) ||
+          pagedOrders.content.find((o) => o.db_id === dbId);
         if (order && order.rawTotal > 0) {
-          handleAddTransaction(
+          await handleAddTransaction(
             "IN",
             order.rawTotal,
             `Thu tiền đơn ${order.id} - ${order.name}`,
           );
         }
       }
-      loadData();
-      showToast("✅ Đã cập nhật trạng thái đơn hàng!");
-    });
+      await refreshAll();
+      showToast("✅ Đã trả hàng & tự động ghi phiếu thu vào sổ quỹ!");
+    } catch (err) {
+      showToast(`❌ ${err.message || "Lỗi cập nhật trạng thái đơn hàng!"}`);
+    }
   };
 
-  const handleAddTransaction = (type, amount, desc) => {
-    const payload = {
-      trans_code: generateCode(type === "IN" ? "THU" : "CHI"),
-      type: type,
-      amount: parseInt(amount.toString().replace(/\D/g, "")) || 0,
-      description: desc,
-    };
-    return fetch(`${API_BASE}/api/transactions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }).then(() => loadData());
-  };
-
-  const handleCreateExpense = (e) => {
+  const handleCreateExpense = async (e) => {
     e.preventDefault();
     if (!isAdmin) {
       return showToast(
         "🔒 Chỉ Quản lý (ADMIN) mới có quyền ghi phiếu chi tiền!",
       );
     }
-    if (!newExpense.amount || !newExpense.desc)
-      return showToast("⚠️ Vui lòng nhập đủ số tiền và lý do chi!");
-    handleAddTransaction("OUT", newExpense.amount, newExpense.desc);
-    setNewExpense({ amount: "", desc: "" });
-    showToast("💸 Đã ghi nhận khoản chi vào lịch sử chi tiêu!");
+    const amountNum = parseInt(String(newExpense.amount).replace(/\D/g, ""), 10) || 0;
+    if (amountNum <= 0 || !newExpense.desc.trim()) {
+      return showToast("⚠️ Vui lòng nhập số tiền lớn hơn 0 và nội dung chi!");
+    }
+    try {
+      await handleAddTransaction("OUT", amountNum, newExpense.desc);
+      setNewExpense({ amount: "", desc: "" });
+      setExpensePage(1);
+      showToast("💸 Đã ghi nhận khoản chi vào lịch sử chi tiêu!");
+    } catch (err) {
+      showToast(`❌ ${err.message || "Lỗi ghi phiếu chi!"}`);
+    }
   };
 
-  const handleCreateStaff = (e) => {
+  const handleCreateStaff = async (e) => {
     e.preventDefault();
     if (!isAdmin) {
       return showToast(
         "🔒 Chỉ Quản lý (ADMIN) mới có quyền thêm hoặc sửa nhân sự!",
       );
     }
-    if (!newStaff.name || !newStaff.phone || !newStaff.password) {
+    const cleanPhone = newStaff.phone.trim();
+    if (!newStaff.name.trim() || !cleanPhone || !newStaff.password) {
       return showToast(
         "⚠️ Vui lòng nhập Tên, SĐT và Mật khẩu cấp cho nhân viên!",
       );
     }
+    if (!/^0\d{8,10}$/.test(cleanPhone)) {
+      return showToast("⚠️ Số điện thoại nhân viên không hợp lệ!");
+    }
+    if (newStaff.password.length < 6) {
+      return showToast("⚠️ Mật khẩu nhân viên phải có ít nhất 6 ký tự!");
+    }
 
-    fetch(`${API_BASE}/api/staff`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newStaff),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.error) return showToast(`❌ ${data.error}`);
-        showToast("✅ Đã lưu thông tin nhân sự & phân quyền!");
-        setNewStaff({
-          name: "",
-          phone: "",
-          password: "",
-          role: "STAFF",
-          position: "Nhân viên tiếp nhận",
-        });
-        loadData();
-      })
-      .catch(() => showToast("❌ Không thể lưu nhân viên."));
+    try {
+      const res = await authFetch("/api/staff", {
+        method: "POST",
+        body: JSON.stringify({
+          ...newStaff,
+          name: newStaff.name.trim(),
+          phone: cleanPhone,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        return showToast(`❌ ${data.error || "Không thể lưu nhân viên!"}`);
+      }
+      showToast("✅ Đã lưu thông tin nhân sự & mã hóa mật khẩu BCrypt!");
+      setNewStaff({
+        name: "",
+        phone: "",
+        password: "",
+        role: "STAFF",
+        position: "Nhân viên tiếp nhận",
+      });
+      await loadData();
+    } catch {
+      showToast("❌ Không thể lưu nhân viên.");
+    }
   };
 
-  const handleToggleStaff = (id) => {
+  const handleToggleStaff = async (id) => {
     if (!isAdmin) {
       return showToast(
         "🔒 Tài khoản Nhân viên không có quyền thay đổi phân quyền!",
       );
     }
-    fetch(`${API_BASE}/api/staff/${id}/toggle`, { method: "PUT" })
-      .then(() => {
-        showToast("🔄 Đã chuyển đổi quyền ADMIN ⇄ STAFF trong MySQL!");
-        loadData();
-      })
-      .catch(() => showToast("❌ Lỗi cập nhật quyền nhân sự."));
+    try {
+      const res = await authFetch(`/api/staff/${id}/toggle`, { method: "PUT" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showToast(`❌ ${data.error || "Lỗi cập nhật quyền nhân sự!"}`);
+      }
+      showToast("🔄 Đã chuyển đổi quyền ADMIN ⇄ STAFF trong MySQL!");
+      await loadData();
+    } catch {
+      showToast("❌ Lỗi cập nhật quyền nhân sự.");
+    }
   };
 
-  const handleConsumeInventory = (id) => {
-    if (!isAdmin)
+  const handleConsumeInventory = async (id) => {
+    if (!isAdmin) {
       return showToast("🔒 Chỉ Quản lý (ADMIN) mới được trừ kho vật tư!");
-    fetch(`${API_BASE}/api/inventory/${id}/consume`, { method: "PUT" }).then(
-      () => {
-        showToast("📉 Đã trừ 1 đơn vị vật tư tồn kho!");
-        loadData();
-      },
-    );
+    }
+    try {
+      const res = await authFetch(`/api/inventory/${id}/consume`, {
+        method: "PUT",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showToast(`❌ ${data.error || "Không thể trừ kho!"}`);
+      }
+      showToast("📉 Đã trừ 1 đơn vị vật tư tồn kho!");
+      await loadData();
+    } catch {
+      showToast("❌ Lỗi cập nhật kho vật tư.");
+    }
   };
 
-  // Khi bấm +5 Nhập: vừa cộng kho vật tư, vừa tự động tạo phiếu chi trừ tiền vào Quỹ
-  const handleRestockInventory = (item) => {
-    if (!isAdmin)
+  const handleRestockInventory = async (item) => {
+    if (!isAdmin) {
       return showToast("🔒 Chỉ Quản lý (ADMIN) mới được nhập thêm vật tư!");
+    }
 
     const defaultCost = item.name.toLowerCase().includes("omo")
       ? "750000"
@@ -446,17 +691,22 @@ export default function AdminDashboard() {
       `Nhập tổng số tiền chi để mua thêm +5 ${item.unit || "đơn vị"} "${item.name}" (VNĐ):`,
       defaultCost,
     );
-    if (costInput === null) return; // Người dùng bấm Hủy
+    if (costInput === null) return;
 
-    const costAmount = parseInt(costInput.toString().replace(/\D/g, "")) || 0;
+    const costAmount = parseInt(costInput.toString().replace(/\D/g, ""), 10) || 0;
 
-    fetch(`${API_BASE}/api/inventory/${item.id}/restock`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ added_amount: 5 }),
-    }).then(() => {
+    try {
+      const res = await authFetch(`/api/inventory/${item.id}/restock`, {
+        method: "PUT",
+        body: JSON.stringify({ added_amount: 5 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return showToast(`❌ ${data.error || "Lỗi nhập kho!"}`);
+      }
+
       if (costAmount > 0) {
-        handleAddTransaction(
+        await handleAddTransaction(
           "OUT",
           costAmount,
           `Nhập kho +5 ${item.unit || ""} ${item.name}`.trim(),
@@ -466,13 +716,98 @@ export default function AdminDashboard() {
         );
       } else {
         showToast(`📦 Đã nhập thêm +5 đơn vị ${item.name} vào kho!`);
-        loadData();
+        await loadData();
       }
-    });
+    } catch (err) {
+      showToast(`❌ ${err.message || "Lỗi nhập kho vật tư!"}`);
+    }
   };
 
   // ==========================================
-  // 5. TÍNH TOÁN CHỈ SỐ DASHBOARD V14
+  // 6. MÀN HÌNH ĐĂNG NHẬP (KHI CHƯA CÓ TOKEN)
+  // ==========================================
+  if (!authToken) {
+    return (
+      <>
+        <style>{`
+          @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+          body, html { margin: 0; padding: 0; width: 100%; height: 100%; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background-color: #ECEEF4; color: #141619; }
+          #root { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+          * { box-sizing: border-box; }
+          input:focus { outline: 2px solid #FF5B37; border-color: transparent !important; }
+        `}</style>
+        <div style={styles.loginCard}>
+          <div style={{ textAlign: "center", marginBottom: "24px" }}>
+            <img
+              src={logoImg}
+              alt="Logo"
+              style={{
+                width: "60px",
+                height: "60px",
+                borderRadius: "50%",
+                marginBottom: "10px",
+              }}
+            />
+            <h2 style={{ margin: 0, fontSize: "22px", fontWeight: "800" }}>
+              Hệ Thống Quản Lý Giặt Chăn
+            </h2>
+            <p style={{ margin: "6px 0 0", fontSize: "13px", color: "#64748B" }}>
+              Đăng nhập tài khoản Quản lý / Nhân viên (Xác thực BCrypt & Token)
+            </p>
+          </div>
+
+          {loginError && <div style={styles.loginErrorBox}>⚠️ {loginError}</div>}
+
+          <form onSubmit={handleLogin}>
+            <div style={{ ...styles.formGroup, marginBottom: "14px" }}>
+              <label style={styles.label}>Số điện thoại</label>
+              <input
+                type="text"
+                style={styles.input}
+                placeholder="VD: 0333041030"
+                value={loginForm.phone}
+                onChange={(e) =>
+                  setLoginForm({ ...loginForm, phone: e.target.value })
+                }
+                autoFocus
+              />
+            </div>
+
+            <div style={{ ...styles.formGroup, marginBottom: "20px" }}>
+              <label style={styles.label}>Mật khẩu</label>
+              <input
+                type="password"
+                style={styles.input}
+                placeholder="Nhập mật khẩu..."
+                value={loginForm.password}
+                onChange={(e) =>
+                  setLoginForm({ ...loginForm, password: e.target.value })
+                }
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loginLoading}
+              style={{
+                ...styles.darkPillBtn,
+                width: "100%",
+                padding: "13px",
+                fontSize: "14px",
+                backgroundColor: "#FF5B37",
+                opacity: loginLoading ? 0.7 : 1,
+              }}
+            >
+              {loginLoading ? "Đang xác thực..." : "ĐĂNG NHẬP HỆ THỐNG"}
+            </button>
+          </form>
+        </div>
+      </>
+    );
+  }
+
+  // ==========================================
+  // 7. TÍNH TOÁN CHỈ SỐ DASHBOARD V14
   // ==========================================
   const todayFormattedDate = getFormattedDate(selectedDate);
   const filteredTransactions = transactions.filter(
@@ -492,16 +827,7 @@ export default function AdminDashboard() {
     0,
   );
 
-  // Danh sách lịch sử chi tiêu (chỉ lọc các giao dịch OUT)
-  const expenseTransactions = transactions
-    .filter((t) => t.type === "OUT")
-    .filter(
-      (t) =>
-        (t.desc || "").toLowerCase().includes(expenseSearch.toLowerCase()) ||
-        (t.id || "").toLowerCase().includes(expenseSearch.toLowerCase()) ||
-        (t.date || "").includes(expenseSearch),
-    );
-
+  const totalExpenseCount = transactions.filter((t) => t.type === "OUT").length;
   const totalExpenseAllTime = transactions
     .filter((t) => t.type === "OUT")
     .reduce((sum, t) => sum + t.amount, 0);
@@ -512,7 +838,7 @@ export default function AdminDashboard() {
   const customerMap = new Map();
   orders.forEach((o) => {
     const parsed = parseItems(o.items);
-    let key = o.phone ? o.phone : o.name;
+    const key = o.phone ? o.phone : o.name;
     if (!customerMap.has(key)) {
       customerMap.set(key, {
         name: o.name,
@@ -529,18 +855,14 @@ export default function AdminDashboard() {
       if (parsed.isAgent) customerMap.get(key).isAgent = true;
     }
   });
+
   const topCustomers = Array.from(customerMap.values())
     .sort((a, b) => b.spent - a.spent)
     .slice(0, 3);
 
-  // Danh sách địa chỉ khách hàng thật để hiển thị & chọn nhanh ở Quầy Tiếp Nhận
-  const realCustomerAddresses =
-    savedAddresses.length > 0
-      ? savedAddresses.map((a) => ({
-          phone: a.phone,
-          address: a.address_text || a.address,
-        }))
-      : Array.from(customerMap.values()).filter((c) => c.address);
+  const realCustomerAddresses = Array.from(customerMap.values()).filter(
+    (c) => c.address,
+  );
 
   const last7Days = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date();
@@ -567,8 +889,7 @@ export default function AdminDashboard() {
     500000,
   );
 
-  const sortedOrdersForTable = [...orders]
-    .filter((o) => (statusFilter === "ALL" ? true : o.status === statusFilter))
+  const recentOrdersForDashboard = [...orders]
     .filter(
       (o) =>
         o.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -584,7 +905,6 @@ export default function AdminDashboard() {
       );
     });
 
-  // Helper render viên thuốc Trạng thái kho gọn đẹp, không bao giờ rớt dòng
   const renderStatusBadge = (statusKey) => {
     const cfg = STATUS_CONFIG[statusKey] || {
       label: statusKey,
@@ -687,10 +1007,17 @@ export default function AdminDashboard() {
           <div style={styles.railFooter}>
             <button
               style={styles.railBtn}
-              onClick={loadData}
+              onClick={refreshAll}
               title="Đồng bộ lại từ MySQL"
             >
               🔄
+            </button>
+            <button
+              style={styles.railBtn}
+              onClick={handleLogout}
+              title="Đăng xuất"
+            >
+              🚪
             </button>
           </div>
         </div>
@@ -733,12 +1060,12 @@ export default function AdminDashboard() {
                 onChange={(e) => setSelectedDate(e.target.value)}
               />
 
-              {/* Ô TÀI KHOẢN ĐỘNG (LẤY TỪ BẢNG USERS TRONG MYSQL & CHO PHÉP CHUYỂN ĐỔI) */}
+              {/* Ô TÀI KHOẢN ĐANG ĐĂNG NHẬP & NÚT ĐĂNG XUẤT */}
               <div style={{ position: "relative" }}>
                 <div
                   style={styles.profilePill}
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  title="Bấm để đổi tài khoản kiểm tra phân quyền"
+                  title="Thông tin tài khoản & Đăng xuất"
                 >
                   <div
                     style={{
@@ -776,46 +1103,28 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* MENU CHỌN TÀI KHOẢN ĐỒNG BỘ TỪ MYSQL */}
                 {showUserMenu && (
                   <div style={styles.userDropdown}>
-                    <div style={styles.dropdownHeader}>
-                      Đổi tài khoản (Đồng bộ MySQL)
+                    <div style={styles.dropdownHeader}>Phiên làm việc hiện tại</div>
+                    <div style={{ padding: "8px 10px" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#141619" }}>
+                        {currentUser.name}
+                      </div>
+                      <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
+                        SĐT: {currentUser.phone} • Quyền: {currentUser.role}
+                      </div>
                     </div>
-                    {staffList.map((u) => {
-                      const active = u.phone === currentUser.phone;
-                      const uAdmin = (u.role || "").toUpperCase() === "ADMIN";
-                      return (
-                        <div
-                          key={u.id}
-                          style={{
-                            ...styles.dropdownItem,
-                            backgroundColor: active ? "#F8FAFC" : "transparent",
-                          }}
-                          onClick={() => handleSelectUser(u)}
-                        >
-                          <div>
-                            <div
-                              style={{
-                                fontSize: "13px",
-                                fontWeight: "700",
-                                color: "#141619",
-                              }}
-                            >
-                              {u.name} {active && "✓"}
-                            </div>
-                            <div style={{ fontSize: "11px", color: "#64748B" }}>
-                              {u.phone}
-                            </div>
-                          </div>
-                          <span
-                            style={uAdmin ? styles.agentTag : styles.retailTag}
-                          >
-                            {u.role}
-                          </span>
-                        </div>
-                      );
-                    })}
+                    <button
+                      onClick={handleLogout}
+                      style={{
+                        ...styles.darkPillBtn,
+                        width: "100%",
+                        marginTop: "6px",
+                        backgroundColor: "#E11D48",
+                      }}
+                    >
+                      🚪 Đăng xuất / Đổi tài khoản
+                    </button>
                   </div>
                 )}
               </div>
@@ -824,7 +1133,6 @@ export default function AdminDashboard() {
 
           {/* NỘI DUNG CUỘN */}
           <div style={styles.scrollContent}>
-            {/* LỜI CHÀO HERO CẬP NHẬT THEO TÀI KHOẢN ĐANG CHỌN */}
             <div style={styles.greetingHeader}>
               <div>
                 <h1 style={styles.greetingTitle}>
@@ -833,7 +1141,7 @@ export default function AdminDashboard() {
                 <p style={styles.greetingSub}>
                   Vai trò hiện tại:{" "}
                   <strong style={{ color: isAdmin ? "#059669" : "#EA580C" }}>
-                    {isAdmin ? "Quản lý" : "Nhân viên"}
+                    {isAdmin ? "Quản lý (ADMIN)" : "Nhân viên (STAFF)"}
                   </strong>
                 </p>
               </div>
@@ -848,7 +1156,7 @@ export default function AdminDashboard() {
                   style={styles.lightPillBtn}
                   onClick={() => setActiveTab("EXPENSE")}
                 >
-                  💸 Sổ Chi & Vật Tư ({expenseTransactions.length})
+                  💸 Sổ Chi & Vật Tư ({totalExpenseCount})
                 </button>
                 <button
                   style={styles.lightPillBtn}
@@ -1177,7 +1485,10 @@ export default function AdminDashboard() {
                           placeholder="🔍 Tìm tên, SĐT, địa chỉ, mã đơn..."
                           style={styles.miniSearch}
                           value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            setOrderPage(1);
+                          }}
                         />
                         <button
                           style={styles.lightPillBtn}
@@ -1208,10 +1519,10 @@ export default function AdminDashboard() {
                         </tr>
                       </thead>
                       <tbody>
-                        {sortedOrdersForTable.slice(0, 5).map((order) => {
+                        {recentOrdersForDashboard.slice(0, 5).map((order) => {
                           const parsed = parseItems(order.items);
                           return (
-                            <tr key={order.id} style={styles.v14Tr}>
+                            <tr key={order.db_id || order.id} style={styles.v14Tr}>
                               <td
                                 style={{
                                   ...styles.v14Td,
@@ -1327,7 +1638,7 @@ export default function AdminDashboard() {
             )}
 
             {/* ==========================================
-                TAB 2: KHO & ĐƠN HÀNG (TÁCH CỘT SĐT & ĐỊA CHỈ RÕ RÀNG)
+                TAB 2: KHO & ĐƠN HÀNG (TÌM KIẾM + LỌC + PHÂN TRANG SERVER)
                ========================================== */}
             {activeTab === "WAREHOUSE" && (
               <div style={styles.recentTableCard}>
@@ -1337,6 +1648,7 @@ export default function AdminDashboard() {
                       display: "flex",
                       gap: "10px",
                       alignItems: "center",
+                      flexWrap: "wrap",
                     }}
                   >
                     <input
@@ -1344,12 +1656,18 @@ export default function AdminDashboard() {
                       placeholder="🔍 Tìm mã đơn, tên khách, SĐT, địa chỉ..."
                       style={{ ...styles.miniSearch, width: "280px" }}
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setOrderPage(1);
+                      }}
                     />
                     {["ALL", "NEED_PICKUP", "COMPLETED"].map((st) => (
                       <button
                         key={st}
-                        onClick={() => setStatusFilter(st)}
+                        onClick={() => {
+                          setStatusFilter(st);
+                          setOrderPage(1);
+                        }}
                         style={{
                           ...styles.filterChip,
                           ...(statusFilter === st
@@ -1415,7 +1733,7 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedOrdersForTable.length === 0 && (
+                    {pagedOrders.content.length === 0 && (
                       <tr>
                         <td
                           colSpan="8"
@@ -1429,10 +1747,10 @@ export default function AdminDashboard() {
                         </td>
                       </tr>
                     )}
-                    {sortedOrdersForTable.map((order) => {
+                    {pagedOrders.content.map((order) => {
                       const parsed = parseItems(order.items);
                       return (
-                        <tr key={order.id} style={styles.v14Tr}>
+                        <tr key={order.db_id || order.id} style={styles.v14Tr}>
                           <td style={{ ...styles.v14Td, whiteSpace: "nowrap" }}>
                             <div
                               style={{ fontWeight: "800", color: "#141619" }}
@@ -1550,11 +1868,45 @@ export default function AdminDashboard() {
                     })}
                   </tbody>
                 </table>
+
+                {/* THANH PHÂN TRANG ĐƠN HÀNG (SERVER PAGINATION) */}
+                <div style={styles.paginationBar}>
+                  <span style={{ fontSize: "12px", color: "#64748B", fontWeight: "600" }}>
+                    Hiển thị {pagedOrders.content.length} / tổng {pagedOrders.totalItems} đơn hàng
+                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <button
+                      style={{
+                        ...styles.lightPillBtn,
+                        opacity: orderPage <= 1 ? 0.5 : 1,
+                      }}
+                      disabled={orderPage <= 1}
+                      onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                    >
+                      « Trang trước
+                    </button>
+                    <span style={{ fontSize: "12px", fontWeight: "800", color: "#141619" }}>
+                      Trang {orderPage} / {pagedOrders.totalPages}
+                    </span>
+                    <button
+                      style={{
+                        ...styles.lightPillBtn,
+                        opacity: orderPage >= pagedOrders.totalPages ? 0.5 : 1,
+                      }}
+                      disabled={orderPage >= pagedOrders.totalPages}
+                      onClick={() =>
+                        setOrderPage((p) => Math.min(pagedOrders.totalPages, p + 1))
+                      }
+                    >
+                      Trang sau »
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
             {/* ==========================================
-                TAB 3: QUẦY TIẾP NHẬN ĐƠN KHÁCH HÀNG (TỰ ĐỘNG LƯU & GỢI Ý SỔ ĐỊA CHỈ)
+                TAB 3: QUẦY TIẾP NHẬN ĐƠN KHÁCH HÀNG
                ========================================== */}
             {activeTab === "CREATE" && (
               <div style={styles.bentoBottomGrid}>
@@ -1698,6 +2050,7 @@ export default function AdminDashboard() {
                         <label style={styles.label}>Thành Tiền (VNĐ)</label>
                         <input
                           type="number"
+                          min="1"
                           style={{
                             ...styles.input,
                             fontWeight: "800",
@@ -1725,7 +2078,6 @@ export default function AdminDashboard() {
                   </form>
                 </div>
 
-                {/* CỘT PHẢI Ở QUẦY TIẾP NHẬN: BẢNG GIÁ & SỔ ĐỊA CHỈ KHÁCH QUEN */}
                 <div style={styles.limitCard}>
                   <h3
                     style={{
@@ -1777,7 +2129,6 @@ export default function AdminDashboard() {
                     ))}
                   </div>
 
-                  {/* KHUNG SỔ ĐỊA CHỈ KHÁCH HÀNG THẬT */}
                   <div
                     style={{
                       marginTop: "22px",
@@ -1853,11 +2204,10 @@ export default function AdminDashboard() {
             )}
 
             {/* ==========================================
-                TAB 4: CHI TIÊU, KHO VẬT TƯ & LỊCH SỬ CHI TIỀN RIÊNG BIỆT
+                TAB 4: CHI TIÊU, KHO VẬT TƯ & PHÂN TRANG LỊCH SỬ CHI
                ========================================== */}
             {activeTab === "EXPENSE" && (
               <div style={styles.bentoBottomGrid}>
-                {/* CỘT TRÁI: FORM GHI PHIẾU CHI + KHO VẬT TƯ TIÊU HAO */}
                 <div style={styles.limitCard}>
                   <h3
                     style={{
@@ -1875,6 +2225,7 @@ export default function AdminDashboard() {
                       <label style={styles.label}>Số tiền chi (VNĐ)</label>
                       <input
                         type="number"
+                        min="1"
                         style={styles.input}
                         placeholder="VD: 120000"
                         value={newExpense.amount}
@@ -2000,7 +2351,6 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* CỘT PHẢI: BẢNG LỊCH SỬ CHI TIỀN (SỔ CHI VẬN HÀNH) */}
                 <div style={styles.recentTableCard}>
                   <div
                     style={{
@@ -2028,10 +2378,13 @@ export default function AdminDashboard() {
 
                     <input
                       type="text"
-                      placeholder="🔍 Tìm mã phiếu chi, lý do, ngày..."
+                      placeholder="🔍 Tìm mã phiếu chi, lý do..."
                       style={{ ...styles.miniSearch, width: "250px" }}
                       value={expenseSearch}
-                      onChange={(e) => setExpenseSearch(e.target.value)}
+                      onChange={(e) => {
+                        setExpenseSearch(e.target.value);
+                        setExpensePage(1);
+                      }}
                     />
                   </div>
 
@@ -2050,7 +2403,7 @@ export default function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody>
-                      {expenseTransactions.length === 0 && (
+                      {pagedExpenses.content.length === 0 && (
                         <tr>
                           <td
                             colSpan="5"
@@ -2064,8 +2417,8 @@ export default function AdminDashboard() {
                           </td>
                         </tr>
                       )}
-                      {expenseTransactions.map((tx, idx) => (
-                        <tr key={tx.id || idx} style={styles.v14Tr}>
+                      {pagedExpenses.content.map((tx, idx) => (
+                        <tr key={tx.db_id || tx.id || idx} style={styles.v14Tr}>
                           <td
                             style={{
                               ...styles.v14Td,
@@ -2129,6 +2482,40 @@ export default function AdminDashboard() {
                       ))}
                     </tbody>
                   </table>
+
+                  {/* THANH PHÂN TRANG PHIẾU CHI */}
+                  <div style={styles.paginationBar}>
+                    <span style={{ fontSize: "12px", color: "#64748B", fontWeight: "600" }}>
+                      Hiển thị {pagedExpenses.content.length} / tổng {pagedExpenses.totalItems} phiếu chi
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <button
+                        style={{
+                          ...styles.lightPillBtn,
+                          opacity: expensePage <= 1 ? 0.5 : 1,
+                        }}
+                        disabled={expensePage <= 1}
+                        onClick={() => setExpensePage((p) => Math.max(1, p - 1))}
+                      >
+                        « Trước
+                      </button>
+                      <span style={{ fontSize: "12px", fontWeight: "800", color: "#141619" }}>
+                        Trang {expensePage} / {pagedExpenses.totalPages}
+                      </span>
+                      <button
+                        style={{
+                          ...styles.lightPillBtn,
+                          opacity: expensePage >= pagedExpenses.totalPages ? 0.5 : 1,
+                        }}
+                        disabled={expensePage >= pagedExpenses.totalPages}
+                        onClick={() =>
+                          setExpensePage((p) => Math.min(pagedExpenses.totalPages, p + 1))
+                        }
+                      >
+                        Sau »
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -2201,7 +2588,7 @@ export default function AdminDashboard() {
                       <input
                         type="password"
                         style={styles.input}
-                        placeholder="Nhập mật khẩu..."
+                        placeholder="Tối thiểu 6 ký tự..."
                         value={newStaff.password}
                         onChange={(e) =>
                           setNewStaff({ ...newStaff, password: e.target.value })
@@ -2320,7 +2707,22 @@ export default function AdminDashboard() {
                             </span>
                           </td>
                           <td style={{ ...styles.v14Td, whiteSpace: "nowrap" }}>
-                            {renderStatusBadge("COMPLETED")}
+                            <span
+                              style={{
+                                ...styles.statusPill,
+                                backgroundColor: "#ECFDF5",
+                                color: "#047857",
+                                border: "1px solid #A7F3D0",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  ...styles.statusDot,
+                                  backgroundColor: "#10B981",
+                                }}
+                              />
+                              Đang hoạt động
+                            </span>
                           </td>
                           <td
                             style={{
@@ -2355,9 +2757,28 @@ export default function AdminDashboard() {
 }
 
 // ==========================================
-// 6. BỘ STYLES CHUẨN DASHBOARD V14 (ĐÃ TỐI ƯU BẢNG & BADGE)
+// 8. BỘ STYLES CHUẨN DASHBOARD V14
 // ==========================================
 const styles = {
+  loginCard: {
+    width: "100%",
+    maxWidth: "420px",
+    backgroundColor: "#FFFFFF",
+    borderRadius: "24px",
+    padding: "32px",
+    boxShadow: "0 20px 50px rgba(0,0,0,0.08)",
+    border: "1px solid #F1F5F9",
+  },
+  loginErrorBox: {
+    backgroundColor: "#FFF1F2",
+    color: "#E11D48",
+    border: "1px solid #FECDD3",
+    borderRadius: "12px",
+    padding: "10px 14px",
+    fontSize: "12px",
+    fontWeight: "700",
+    marginBottom: "16px",
+  },
   toast: {
     position: "fixed",
     top: "24px",
@@ -2390,17 +2811,6 @@ const styles = {
     alignItems: "center",
     padding: "20px 0",
     justifyContent: "space-between",
-  },
-  brandBadge: {
-    width: "42px",
-    height: "42px",
-    borderRadius: "50%",
-    background: "linear-gradient(135deg, #FF5B37 0%, #FF8057 100%)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontSize: "20px",
-    boxShadow: "0 6px 16px rgba(255, 91, 55, 0.3)",
   },
   railMenu: { display: "flex", flexDirection: "column", gap: "14px" },
   railBtn: {
@@ -2515,25 +2925,17 @@ const styles = {
     borderRadius: "16px",
     boxShadow: "0 12px 32px rgba(0,0,0,0.12)",
     border: "1px solid #E2E8F0",
-    padding: "8px",
+    padding: "10px",
     zIndex: 1000,
   },
   dropdownHeader: {
     fontSize: "11px",
     fontWeight: "700",
     color: "#94A3B8",
-    padding: "6px 10px",
+    padding: "4px 10px 8px",
     textTransform: "uppercase",
     borderBottom: "1px solid #F1F5F9",
     marginBottom: "4px",
-  },
-  dropdownItem: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "10px",
-    borderRadius: "10px",
-    cursor: "pointer",
   },
 
   scrollContent: { flex: 1, overflowY: "auto", padding: "24px 32px" },
@@ -2760,6 +3162,16 @@ const styles = {
     padding: "22px",
     border: "1px solid #F1F5F9",
   },
+  paginationBar: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: "16px",
+    paddingTop: "14px",
+    borderTop: "1px solid #F1F5F9",
+    flexWrap: "wrap",
+    gap: "10px",
+  },
   miniSearch: {
     padding: "8px 14px",
     borderRadius: "99px",
@@ -2807,7 +3219,6 @@ const styles = {
     borderColor: "#FF5B37",
   },
 
-  // TABLE V14 & NHÃN TRẠNG THÁI KHO MỚI (KHÔNG BAO GIỜ RỚT DÒNG)
   v14Table: { width: "100%", borderCollapse: "collapse", textAlign: "left" },
   v14Th: {
     padding: "12px 14px",
