@@ -1,0 +1,350 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #f7f6f2;
+  --color-cream-2: #efede6;
+  --color-ink: #0b132b;
+  --color-ink-2: #131d3d;
+  --color-cobalt: #2563eb;
+  --color-cobalt-2: #1d4ed8;
+  --color-ice: #bfd7ff;
+  --color-mist: #e6eefc;
+
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", ui-sans-serif, sans-serif;
+  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-circ: cubic-bezier(0.85, 0, 0.15, 1);
+}
+
+/* ---------- Base ---------- */
+html {
+  background: var(--color-cream);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  @apply bg-cream text-ink font-sans antialiased;
+  overflow-x: clip;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+::selection {
+  background: var(--color-cobalt);
+  color: #fff;
+}
+img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+button {
+  cursor: pointer;
+}
+
+/* ---------- Lenis ---------- */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: clip;
+}
+
+/* ---------- Custom cursor (desktop only) ---------- */
+html.has-cursor,
+html.has-cursor body,
+html.has-cursor a,
+html.has-cursor button,
+html.has-cursor [role="button"],
+html.has-cursor label {
+  cursor: none;
+}
+html.has-cursor [data-navbar],
+html.has-cursor [data-navbar] *,
+html.has-cursor [role="dialog"],
+html.has-cursor [role="dialog"] * {
+  cursor: auto;
+}
+html.has-cursor [data-navbar] a,
+html.has-cursor [data-navbar] button,
+html.has-cursor [role="dialog"] a,
+html.has-cursor [role="dialog"] button {
+  cursor: pointer;
+}
+html.has-cursor [role="dialog"] input,
+html.has-cursor [role="dialog"] textarea {
+  cursor: text;
+}
+
+/* ---------- Utilities ---------- */
+@utility glass {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.32));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgb(255 255 255 / 0.65);
+  box-shadow:
+    0 10px 40px -12px rgb(11 19 43 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.8);
+}
+@utility glass-dark {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03));
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow:
+    0 20px 60px -20px rgb(0 0 0 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+@utility text-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.02;
+}
+@utility eyebrow {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+@utility container-x {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+/* Line mask for masked reveal – extra room for Vietnamese stacked diacritics */
+.line-mask {
+  display: block;
+  overflow: hidden;
+  padding-block: 0.12em 0.06em;
+  margin-block: -0.12em -0.06em;
+}
+.line-mask > .line-inner {
+  display: block;
+  will-change: transform;
+}
+
+/* Film grain */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Mesh gradients */
+.mesh-cream {
+  background:
+    radial-gradient(60% 50% at 85% 10%, rgb(191 215 255 / 0.75), transparent 60%),
+    radial-gradient(45% 40% at 10% 85%, rgb(37 99 235 / 0.14), transparent 65%),
+    radial-gradient(40% 35% at 55% 55%, rgb(230 238 252 / 0.9), transparent 70%),
+    var(--color-cream);
+}
+.mesh-ink {
+  background:
+    radial-gradient(55% 45% at 85% 15%, rgb(37 99 235 / 0.35), transparent 60%),
+    radial-gradient(45% 45% at 5% 90%, rgb(191 215 255 / 0.12), transparent 65%),
+    var(--color-ink);
+}
+
+/* Glass bubble (3D) */
+.bubble {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 30% 26%, rgb(255 255 255 / 0.95) 0 6%, rgb(255 255 255 / 0.25) 14%, transparent 32%),
+    radial-gradient(circle at 70% 78%, rgb(191 215 255 / 0.55), transparent 45%),
+    radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.08) 55%, rgb(147 187 255 / 0.35) 72%, rgb(255 255 255 / 0.55) 100%);
+  border: 1px solid rgb(255 255 255 / 0.55);
+  box-shadow:
+    inset -8px -12px 24px rgb(37 99 235 / 0.18),
+    inset 6px 8px 18px rgb(255 255 255 / 0.6),
+    0 20px 40px -18px rgb(37 99 235 / 0.35);
+}
+.bubble.blurred {
+  backdrop-filter: blur(6px) saturate(170%);
+  -webkit-backdrop-filter: blur(6px) saturate(170%);
+}
+
+@keyframes float-y {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -18px, 0); }
+}
+.animate-float {
+  animation: float-y var(--dur, 6s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes blob-morph {
+  0%, 100% { border-radius: 42% 58% 62% 38% / 45% 40% 60% 55%; }
+  33% { border-radius: 58% 42% 38% 62% / 55% 60% 40% 45%; }
+  66% { border-radius: 48% 52% 55% 45% / 38% 58% 42% 62%; }
+}
+.blob {
+  animation: blob-morph 14s ease-in-out infinite;
+}
+
+@keyframes wave-x {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+.wave-track {
+  animation: wave-x var(--dur, 9s) linear infinite;
+  will-change: transform;
+}
+
+@keyframes rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translate3d(var(--dx, 0px), -340px, 0) scale(1.15); opacity: 0; }
+}
+.rise-bubble {
+  animation: rise var(--dur, 4s) cubic-bezier(0.35, 0.1, 0.5, 1) infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes steam {
+  0% { transform: translate3d(0, 20px, 0) scale(0.8); opacity: 0; }
+  30% { opacity: 0.55; }
+  100% { transform: translate3d(var(--dx, 10px), -220px, 0) scale(1.6); opacity: 0; }
+}
+.steam {
+  animation: steam var(--dur, 5s) ease-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+.spin-slow {
+  animation: spin-slow var(--dur, 18s) linear infinite;
+}
+
+/* Glow border that follows pointer (services cards) */
+.glow-card {
+  --mx: 50%;
+  --my: 50%;
+}
+.glow-card .glow-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: radial-gradient(420px circle at var(--mx) var(--my), rgb(147 197 253 / 0.95), rgb(37 99 235 / 0.55) 30%, transparent 60%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.glow-card .glow-spot {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(500px circle at var(--mx) var(--my), rgb(191 215 255 / 0.22), transparent 45%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.glow-card:hover .glow-border,
+.glow-card:hover .glow-spot {
+  opacity: 1;
+}
+
+/* Inputs (16px trên mobile để chặn lỗi iOS Safari tự động phóng to khung hình khi chạm ô nhập) */
+.field {
+  @apply w-full rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3.5 text-base sm:text-[15px] text-white placeholder:text-white/40 outline-none transition;
+}
+.field:focus {
+  @apply border-ice/70 bg-white/10;
+  box-shadow: 0 0 0 4px rgb(37 99 235 / 0.25);
+}
+.field option {
+  color: #0b132b;
+}
+input[type="date"].field::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  opacity: 0.6;
+}
+
+/* Range input (pricing) */
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-cobalt) var(--p, 0%), rgb(255 255 255 / 0.14) var(--p, 0%));
+  outline: none;
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #fff;
+  border: 5px solid var(--color-cobalt);
+  box-shadow: 0 4px 16px rgb(37 99 235 / 0.6);
+  transition: transform 0.2s;
+}
+.range::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+.range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 5px solid var(--color-cobalt);
+}
+
+/* Hide scrollbar util */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+/* Safe-area utility cho iPhone tai thỏ / thanh home ảo */
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Chặn tự phóng to (auto-zoom) trên iPhone cho toàn bộ ô nhập trong trang /admin */
+@media (max-width: 639px) {
+  .admin-shell input:not([type="checkbox"]):not([type="radio"]),
+  .admin-shell select,
+  .admin-shell textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .blob,
+  .wave-track,
+  .rise-bubble,
+  .steam,
+  .spin-slow {
+    animation: none !important;
+  }
+}

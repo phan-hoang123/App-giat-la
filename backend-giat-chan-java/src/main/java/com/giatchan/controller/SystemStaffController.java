@@ -1,6 +1,7 @@
 package com.giatchan.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import com.giatchan.security.TokenStore;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -10,13 +11,24 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 public class SystemStaffController {
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
+    private final JdbcTemplate jdbcTemplate;
+    private final TokenStore tokenStore;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
+
+    public SystemStaffController(JdbcTemplate jdbcTemplate, TokenStore tokenStore) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.tokenStore = tokenStore;
+    }
+
+    private TokenStore.SessionUser requireAdmin(HttpServletRequest request) {
+        Object attr = request.getAttribute("currentUser");
+        if (attr instanceof TokenStore.SessionUser u && "ADMIN".equalsIgnoreCase(u.role())) {
+            return u;
+        }
+        return null;
+    }
 
     // 1. Lay danh sach nhan su va quyen tu bang users
     @GetMapping("/staff")
@@ -27,31 +39,43 @@ public class SystemStaffController {
         List<Map<String, Object>> formatted = new ArrayList<>();
         for (Map<String, Object> u : users) {
             Map<String, Object> item = new HashMap<>();
+            String rawRole = u.get("role") != null ? u.get("role").toString().toUpperCase() : "STAFF";
             item.put("id", u.get("id"));
             item.put("name", u.get("name"));
             item.put("phone", u.get("phone"));
-            item.put("role", u.get("role"));
+            item.put("role", "ADMIN".equals(rawRole) ? "ADMIN" : "STAFF");
             item.put("active", 1);
             formatted.add(item);
         }
         return ResponseEntity.ok(formatted);
     }
 
-    // 2. Them nhan vien moi & cap quyen App/Web
+    // 2. Them nhan vien moi & cap quyen App/Web (Chi ADMIN)
     @PostMapping("/staff")
-    public ResponseEntity<?> createOrUpdateStaff(@RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        String phone = (String) body.get("phone");
-        String password = (String) body.get("password");
-        String role = body.get("role") != null ? body.get("role").toString().toUpperCase() : "STAFF";
+    public ResponseEntity<?> createOrUpdateStaff(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        if (requireAdmin(request) == null) {
+            return ResponseEntity.status(403).body(Map.of("error", "Không có quyền! Chỉ Quản lý (ADMIN) mới được quản lý nhân sự."));
+        }
 
-        if (name == null || phone == null || password == null) {
+        String name = body.get("name") != null ? body.get("name").toString().trim() : "";
+        String phone = body.get("phone") != null ? body.get("phone").toString().trim() : "";
+        String password = body.get("password") != null ? body.get("password").toString() : "";
+        String requestedRole = body.get("role") != null ? body.get("role").toString().trim().toUpperCase() : "STAFF";
+        String role = List.of("ADMIN", "STAFF").contains(requestedRole) ? requestedRole : "STAFF";
+
+        if (name.isEmpty() || phone.isEmpty() || password.isEmpty()) {
             return ResponseEntity.status(400).body(Map.of("error", "Vui lòng nhập đủ tên, SĐT và mật khẩu!"));
+        }
+        if (name.length() > 100 || !phone.matches("^0\\d{8,10}$")) {
+            return ResponseEntity.status(400).body(Map.of("error", "Họ tên hoặc SĐT nhân sự không hợp lệ!"));
+        }
+        if (password.length() < 6 || password.length() > 72) {
+            return ResponseEntity.status(400).body(Map.of("error", "Mật khẩu nhân sự phải từ 6 đến 72 ký tự!"));
         }
 
         String hashedPassword = passwordEncoder.encode(password);
         List<Map<String, Object>> existing = jdbcTemplate.queryForList(
-                "SELECT * FROM users WHERE phone = ?", phone
+                "SELECT id FROM users WHERE phone = ?", phone
         );
 
         if (!existing.isEmpty()) {
@@ -59,7 +83,9 @@ public class SystemStaffController {
                     "UPDATE users SET name = ?, password = ?, role = ? WHERE phone = ?",
                     name, hashedPassword, role, phone
             );
-            return ResponseEntity.ok(Map.of("message", "Đã cập nhật thông tin & quyền nhân sự!"));
+            // Thu hoi phien cu ngay lap tuc khi doi mat khau / quyen
+            tokenStore.revokeSessionsByPhone(phone);
+            return ResponseEntity.ok(Map.of("message", "Đã cập nhật thông tin, quyền & làm mới phiên đăng nhập nhân sự!"));
         } else {
             jdbcTemplate.update(
                     "INSERT INTO users (phone, name, password, role) VALUES (?, ?, ?, ?)",
@@ -69,12 +95,26 @@ public class SystemStaffController {
         }
     }
 
-    // 3. Doi quyen nhanh ADMIN <-> STAFF
+    // 3. Doi quyen nhanh ADMIN <-> STAFF (Chi ADMIN, chan tu ha quyen chinh minh & thu hoi phien cu)
     @PutMapping("/staff/{id}/toggle")
-    public ResponseEntity<?> toggleStaffRole(@PathVariable("id") Long userId) {
+    public ResponseEntity<?> toggleStaffRole(@PathVariable("id") Long userId, HttpServletRequest request) {
+        TokenStore.SessionUser admin = requireAdmin(request);
+        if (admin == null) {
+            return ResponseEntity.status(403).body(Map.of("error", "Không có quyền! Chỉ Quản lý (ADMIN) mới được thay đổi phân quyền."));
+        }
+        if (Objects.equals(admin.id(), userId)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Không thể tự hạ quyền tài khoản Quản lý đang đăng nhập!"));
+        }
+
         String sql = "UPDATE users SET role = CASE WHEN UPPER(IFNULL(role, 'STAFF')) = 'ADMIN' THEN 'STAFF' ELSE 'ADMIN' END WHERE id = ?";
-        jdbcTemplate.update(sql, userId);
-        return ResponseEntity.ok(Map.of("message", "Đã chuyển đổi quyền ADMIN / STAFF!"));
+        int updated = jdbcTemplate.update(sql, userId);
+        if (updated == 0) {
+            return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy tài khoản nhân sự!"));
+        }
+
+        // Thu hoi ngay toan bo token cua tai khoan vua bi doi quyen
+        tokenStore.revokeSessionsByUserId(userId);
+        return ResponseEntity.ok(Map.of("message", "Đã chuyển đổi quyền ADMIN / STAFF & thu hồi phiên cũ!"));
     }
 
     // 4. Cac API Ton kho vat tu (/api/inventory)
@@ -84,14 +124,31 @@ public class SystemStaffController {
     }
 
     @PutMapping("/inventory/{id}/restock")
-    public ResponseEntity<?> restockInventory(@PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
-        int added = Integer.parseInt(body.get("added_amount").toString());
+    public ResponseEntity<?> restockInventory(
+            @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        if (requireAdmin(request) == null) {
+            return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới được nhập kho vật tư!"));
+        }
+        int added;
+        try {
+            added = Integer.parseInt(String.valueOf(body.get("added_amount")).trim());
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Số lượng nhập kho không hợp lệ!"));
+        }
+        if (added <= 0 || added > 10000) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Số lượng nhập kho phải từ 1 đến 10.000!"));
+        }
         jdbcTemplate.update("UPDATE inventory SET stock = stock + ? WHERE id = ?", added, id);
         return ResponseEntity.ok(Map.of("message", "Đã nhập kho thành công!"));
     }
 
     @PutMapping("/inventory/{id}/consume")
-    public ResponseEntity<?> consumeInventory(@PathVariable("id") Long id) {
+    public ResponseEntity<?> consumeInventory(@PathVariable("id") Long id, HttpServletRequest request) {
+        if (requireAdmin(request) == null) {
+            return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới được xuất trừ kho vật tư!"));
+        }
         jdbcTemplate.update("UPDATE inventory SET stock = GREATEST(stock - 1, 0) WHERE id = ?", id);
         return ResponseEntity.ok(Map.of("message", "Đã trừ kho thành công!"));
     }

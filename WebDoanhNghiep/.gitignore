@@ -1,0 +1,35 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Environment & Secrets (KHÔNG commit lên Git)
+.env
+.env.*
+!.env.example
+*.sql
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+
+# Backups, Archives, Local DB & Logs
+*.zip
+*.rar
+*.7z
+*.tar.gz
+*.bak
+*.dump
+*.db
+*.sqlite
+*.sqlite3
+*.log
+npm-debug.log*
+
+# Editor & OS
+.DS_Store
+Thumbs.db

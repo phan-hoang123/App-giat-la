@@ -1,0 +1,21 @@
+# Build & Dependencies
+node_modules/
+dist/
+target/
+*.jar
+*.zip
+
+# Secrets & Database
+.env
+.env.*
+!.env.example
+*.sql
+*.bak
+*.pem
+*.key
+*.log
+
+# Workspace & Tài liệu nội bộ
+*.code-workspace
+BAO_CAO_APP_GIAT_CHAN.md
+**/TAI_LIEU_*.md

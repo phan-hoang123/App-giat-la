@@ -1,5 +1,7 @@
 package com.giatchan.controller;
 
+import com.giatchan.security.TokenStore;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,13 +13,17 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 public class FinanceController {
 
     private final JdbcTemplate jdbcTemplate;
 
     public FinanceController(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    private boolean isAdmin(HttpServletRequest request) {
+        Object attr = request.getAttribute("currentUser");
+        return attr instanceof TokenStore.SessionUser u && "ADMIN".equalsIgnoreCase(u.role());
     }
 
     // 1. Lay danh sach giao dich thu chi (ho tro phan trang, loc, tim kiem)
@@ -47,8 +53,10 @@ public class FinanceController {
             params.add(type.trim().toUpperCase());
         }
         if (q != null && !q.isBlank()) {
+            String trimmedQ = q.trim();
+            if (trimmedQ.length() > 100) trimmedQ = trimmedQ.substring(0, 100);
             where.append(" AND (trans_code LIKE ? OR description LIKE ?) ");
-            String kw = "%" + q.trim() + "%";
+            String kw = "%" + trimmedQ + "%";
             params.add(kw);
             params.add(kw);
         }
@@ -78,9 +86,13 @@ public class FinanceController {
         ));
     }
 
-    // 2. Ghi phieu thu / phieu chi moi (co Validate phia Server)
+    // 2. Ghi phieu thu / phieu chi moi (Chi ADMIN)
     @PostMapping("/transactions")
-    public ResponseEntity<?> createTransaction(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> createTransaction(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        if (!isAdmin(request)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới có quyền ghi sổ quỹ thu/chi!"));
+        }
+
         String type = body.get("type") != null ? body.get("type").toString().trim().toUpperCase() : "";
         String description = body.get("description") != null ? body.get("description").toString().trim() : "";
 
@@ -94,15 +106,15 @@ public class FinanceController {
         if (!List.of("IN", "OUT").contains(type)) {
             return ResponseEntity.badRequest().body(Map.of("error", "Loại giao dịch phải là IN hoặc OUT!"));
         }
-        if (amount <= 0) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Số tiền giao dịch phải lớn hơn 0!"));
+        if (amount <= 0 || amount > 500_000_000) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Số tiền giao dịch không hợp lệ!"));
         }
-        if (description.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Nội dung giao dịch không được để trống!"));
+        if (description.isEmpty() || description.length() > 300) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Nội dung giao dịch không hợp lệ (1–300 ký tự)!"));
         }
 
         String rawCode = body.get("trans_code") != null ? body.get("trans_code").toString().trim() : "";
-        String transCode = !rawCode.isEmpty()
+        String transCode = (!rawCode.isEmpty() && rawCode.length() <= 20)
                 ? rawCode
                 : (type.equals("IN") ? "THU-" : "CHI-") + (System.currentTimeMillis() % 100000);
 
@@ -126,13 +138,17 @@ public class FinanceController {
         return ResponseEntity.ok(results);
     }
 
-    // 4. Cap nhat bang gia giat chan (dung @Transactional + DELETE thay TRUNCATE)
+    // 4. Cap nhat bang gia giat chan (Chi ADMIN, dung @Transactional)
     @Transactional
     @PutMapping("/prices")
-    public ResponseEntity<?> updatePrices(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> updatePrices(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        if (!isAdmin(request)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới có quyền cập nhật bảng giá!"));
+        }
+
         Object rawPrices = body.get("prices");
-        if (!(rawPrices instanceof List<?> prices) || prices.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Danh sách bảng giá không được trống!"));
+        if (!(rawPrices instanceof List<?> prices) || prices.isEmpty() || prices.size() > 100) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Danh sách bảng giá không hợp lệ (1–100 mục)!"));
         }
 
         for (Object item : prices) {
@@ -140,9 +156,17 @@ public class FinanceController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Dữ liệu bảng giá không hợp lệ!"));
             }
             String name = p.get("name") != null ? p.get("name").toString().trim() : "";
-            String price = p.get("price") != null ? p.get("price").toString().trim() : "";
-            if (name.isEmpty() || price.isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Tên dịch vụ và đơn giá không được để trống!"));
+            String priceStr = p.get("price") != null ? p.get("price").toString().trim() : "";
+            if (name.isEmpty() || name.length() > 120 || priceStr.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Tên dịch vụ và đơn giá không hợp lệ!"));
+            }
+            try {
+                int val = Integer.parseInt(priceStr);
+                if (val <= 0 || val > 50_000_000) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Đơn giá phải nằm trong khoảng hợp lệ!"));
+                }
+            } catch (NumberFormatException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Đơn giá phải là số nguyên dương!"));
             }
         }
 
