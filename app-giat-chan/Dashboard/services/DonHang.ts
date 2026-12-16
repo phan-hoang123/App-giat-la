@@ -24,6 +24,29 @@ export class DonHangService {
     }
   }
 
+  // 2b. Sửa đơn hàng theo bảng giá (Chỉ ADMIN)
+  static async updateOrder(
+    orderId: number,
+    payload: {
+      customer_name: string;
+      customer_phone: string;
+      address: string;
+      items: string;
+      total_amount: number;
+      merged_ids?: number[];
+    }
+  ) {
+    const res = await authFetch(`/api/orders/${orderId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Không thể cập nhật đơn hàng");
+    }
+    return data;
+  }
+
   // 3. Lấy tất cả đơn hàng (Dành cho Kho Chăn)
   static async getAllOrders() {
     try {
@@ -123,7 +146,10 @@ export class DonHangService {
       if (query !== "") {
         const nameLower = (o.customer_name || "").toLowerCase();
         const codeLower = (o.order_code || "").toLowerCase();
-        const matchPrefix = nameLower.startsWith(query) || nameLower.includes(` ${query}`) || codeLower.includes(query);
+        const matchPrefix =
+          nameLower.startsWith(query) ||
+          nameLower.includes(` ${query}`) ||
+          codeLower.includes(query);
 
         const initials = nameLower
           .split(" ")
@@ -267,7 +293,15 @@ export class DonHangService {
     const combinedNotesText = Array.from(finalNotes).join(", ");
     const scheduleText = Array.from(schedules).join(" • ");
 
-    return { isAgent, isWeb, itemArr, combinedNotesText, scheduleText, isUrgent };
+    return {
+      isAgent,
+      isWeb,
+      itemArr,
+      aggregatedItems,
+      combinedNotesText,
+      scheduleText,
+      isUrgent,
+    };
   }
 
   static async getOrders(): Promise<any[]> {

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   View,
   Text,
@@ -10,12 +11,20 @@ import {
   ActivityIndicator,
   Linking,
   RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { DonHangService } from "../services/DonHang";
 import { TaiChinhService } from "../services/TaiChinh";
 import { styles } from "../styles/globalStyles";
 import BeautifulPopup from "../components/Popup";
+
+interface PriceItem {
+  id: number;
+  name: string;
+  price: number;
+}
 
 export default function KhoChan({
   initialStatusTab = "NEED_PICKUP",
@@ -27,16 +36,40 @@ export default function KhoChan({
   );
   const [dateFilter, setDateFilter] = useState("ALL");
   const [orders, setOrders] = useState<any[]>([]);
+  const [prices, setPrices] = useState<PriceItem[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [popup, setPopup] = useState<any>({ visible: false });
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<any>(null);
+
+  // State chế độ sửa đơn hàng (Chỉ ADMIN)
+  const [isEditingOrder, setIsEditingOrder] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editPrefix, setEditPrefix] = useState("[KHÁCH LẺ] ");
+  const [editSchedule, setEditSchedule] = useState("");
+  const [unmatchedOriginalItems, setUnmatchedOriginalItems] = useState("");
+  const [editQuantities, setEditQuantities] = useState<Record<string, number>>({});
+
   const [confirmPopup, setConfirmPopup] = useState<{
     visible: boolean;
     mode: "COMPLETE" | "PICKUP_WEB";
     orderData: any;
   }>({ visible: false, mode: "COMPLETE", orderData: null });
+
+  const normalizePrices = (raw: any[]): PriceItem[] => {
+    return (Array.isArray(raw) ? raw : []).map((p: any, idx: number) => ({
+      id: Number(p.id ?? idx + 1),
+      name: String(p.name || "").trim(),
+      price: Number(String(p.price || "0").replace(/\D/g, "")) || 0,
+    }));
+  };
 
   const fetchOrders = async (silent = false) => {
     if (!silent) setIsLoading(true);
@@ -45,8 +78,19 @@ export default function KhoChan({
     if (!silent) setIsLoading(false);
   };
 
+  const loadPrices = async (): Promise<PriceItem[]> => {
+    const raw = await DonHangService.getPrices();
+    const normalized = normalizePrices(raw);
+    setPrices(normalized);
+    return normalized;
+  };
+
   useEffect(() => {
     fetchOrders();
+    loadPrices();
+    AsyncStorage.getItem("user_role")
+      .then((role) => setIsAdmin((role || "").toUpperCase() === "ADMIN"))
+      .catch(() => setIsAdmin(false));
   }, []);
 
   useEffect(() => {
@@ -55,8 +99,157 @@ export default function KhoChan({
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchOrders(true);
+    await Promise.all([fetchOrders(true), loadPrices()]);
     setRefreshing(false);
+  };
+
+  const closeDetailModal = () => {
+    setSelectedOrderDetail(null);
+    setIsEditingOrder(false);
+    setIsSavingEdit(false);
+  };
+
+  const openEditMode = async (order: any) => {
+    if (!isAdmin || !order || order.status === "COMPLETED") return;
+
+    let priceList = prices;
+    if (priceList.length === 0) {
+      priceList = await loadPrices();
+    }
+
+    const { isAgent, isWeb, aggregatedItems, combinedNotesText, scheduleText } =
+      DonHangService.parseOrderItems(order.itemsArr || [order.items || ""]);
+
+    setEditName(order.customer_name || "");
+    setEditPhone(
+      order.customer_phone && order.customer_phone !== "Chưa có SĐT"
+        ? order.customer_phone
+        : ""
+    );
+    setEditAddress(order.address || "");
+    setEditNote(combinedNotesText || "");
+    setEditSchedule(scheduleText || "");
+    setEditPrefix(
+      isAgent ? "[ĐIỂM THU] " : isWeb ? "[WEB ĐẶT LỊCH] " : "[KHÁCH LẺ] "
+    );
+
+    const qtyMap: Record<string, number> = {};
+    const unmatched: string[] = [];
+
+    Object.entries(aggregatedItems).forEach(([rawName, qty]) => {
+      const targetNorm = rawName.trim().toLowerCase();
+      const matched = priceList.find((p) => p.name.trim().toLowerCase() === targetNorm);
+      if (matched) {
+        const key = String(matched.id);
+        qtyMap[key] = (qtyMap[key] || 0) + qty;
+      } else if (rawName.trim()) {
+        unmatched.push(qty > 1 ? `${qty} ${rawName.trim()}` : rawName.trim());
+      }
+    });
+
+    setEditQuantities(qtyMap);
+    setUnmatchedOriginalItems(unmatched.join(", "));
+    setIsEditingOrder(true);
+  };
+
+  const adjustItemQty = (priceId: number, delta: number) => {
+    const key = String(priceId);
+    setEditQuantities((prev) => {
+      const next = Math.max(0, (prev[key] || 0) + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      }
+      return { ...prev, [key]: next };
+    });
+  };
+
+  const editTotalAmount = useMemo(() => {
+    return prices.reduce(
+      (sum, p) => sum + (editQuantities[String(p.id)] || 0) * p.price,
+      0
+    );
+  }, [prices, editQuantities]);
+
+  const editTotalItemsCount = useMemo(() => {
+    return Object.values(editQuantities).reduce((sum, q) => sum + q, 0);
+  }, [editQuantities]);
+
+  const handleSaveOrderEdit = async () => {
+    if (!isAdmin || !selectedOrderDetail) return;
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setPopup({
+        visible: true,
+        type: "ERROR",
+        title: "Thiếu thông tin",
+        message: "Vui lòng nhập tên khách hàng.",
+      });
+      return;
+    }
+
+    const chosenItems = prices.filter((p) => (editQuantities[String(p.id)] || 0) > 0);
+    if (chosenItems.length === 0 || editTotalAmount <= 0) {
+      setPopup({
+        visible: true,
+        type: "ERROR",
+        title: "Chưa chọn món",
+        message: "Vui lòng chọn ít nhất 1 món trong bảng giá.",
+      });
+      return;
+    }
+
+    const itemsPart = chosenItems
+      .map((p) => `${editQuantities[String(p.id)]} ${p.name.trim()}`)
+      .join(" + ");
+
+    let finalItems = `${editPrefix}${itemsPart}`;
+    if (editSchedule) {
+      finalItems += ` | Hẹn lấy: ${editSchedule}`;
+    }
+    if (editNote.trim()) {
+      finalItems += ` - Ghi chú: ${editNote.trim()}`;
+    }
+
+    const ids: number[] =
+      Array.isArray(selectedOrderDetail.originalIds) &&
+      selectedOrderDetail.originalIds.length > 0
+        ? selectedOrderDetail.originalIds
+        : [selectedOrderDetail.id];
+
+    const primaryId = ids[0];
+    const extraIds = ids.slice(1);
+
+    try {
+      setIsSavingEdit(true);
+      await DonHangService.updateOrder(primaryId, {
+        customer_name: trimmedName,
+        customer_phone: editPhone.trim(),
+        address: editAddress.trim(),
+        items: finalItems,
+        total_amount: editTotalAmount,
+        merged_ids: extraIds,
+      });
+
+      closeDetailModal();
+      setPopup({
+        visible: true,
+        type: "SUCCESS",
+        title: "Đã Cập Nhật",
+        message: "Đã lưu thay đổi đơn hàng theo bảng giá mới!",
+      });
+      fetchOrders(true);
+    } catch (err: any) {
+      setIsSavingEdit(false);
+      setPopup({
+        visible: true,
+        type: "ERROR",
+        title: "Không thể lưu",
+        message: err?.message || "Có lỗi khi cập nhật đơn hàng.",
+      });
+    }
   };
 
   const handleCompleteOrder = async (
@@ -133,7 +326,10 @@ export default function KhoChan({
       <View style={styles.khoOrderWrapper}>
         <TouchableOpacity
           activeOpacity={0.78}
-          onPress={() => setSelectedOrderDetail(order)}
+          onPress={() => {
+            setIsEditingOrder(false);
+            setSelectedOrderDetail(order);
+          }}
           style={[
             styles.khoOrderCard,
             {
@@ -600,69 +796,453 @@ export default function KhoChan({
         />
       )}
 
-      {/* POPUP CHI TIẾT LÔ HÀNG */}
+      {/* POPUP CHI TIẾT & SỬA ĐƠN HÀNG THEO BẢNG GIÁ */}
       <Modal
         visible={!!selectedOrderDetail}
         animationType="slide"
         transparent={true}
         statusBarTranslucent={true}
+        onRequestClose={closeDetailModal}
       >
-        <View style={styles.khoPopupOverlayBottom}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.khoPopupOverlayBottom}
+        >
           <TouchableOpacity
             style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
             activeOpacity={1}
-            onPress={() => setSelectedOrderDetail(null)}
+            onPress={closeDetailModal}
           />
-          <View style={styles.khoPopupBoxBottom}>
+          <View
+            style={[
+              styles.khoPopupBoxBottom,
+              isEditingOrder && { maxHeight: "90%" },
+            ]}
+          >
             <View style={styles.khoPopupHeader}>
-              <Text style={styles.khoPopupTitle} allowFontScaling={false}>
-                Chi tiết #{selectedOrderDetail?.order_code}
+              <Text style={styles.khoPopupTitle} numberOfLines={1} allowFontScaling={false}>
+                {isEditingOrder
+                  ? `Sửa đơn #${selectedOrderDetail?.order_code}`
+                  : `Chi tiết #${selectedOrderDetail?.order_code}`}
               </Text>
               <TouchableOpacity
-                onPress={() => setSelectedOrderDetail(null)}
+                onPress={closeDetailModal}
                 style={styles.khoPopupCloseBtn}
               >
                 <Ionicons name="close" size={18} color="#64748B" />
               </TouchableOpacity>
             </View>
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: 20 }}
-            >
-              {selectedOrderDetail?.itemsArr?.map((raw: string, idx: number) => {
-                const cleanedText = raw
-                  .replace(/\[ĐIỂM THU\]\s*/g, "")
-                  .replace(/\[KHÁCH LẺ\]\s*/g, "")
-                  .replace(/\[WEB ĐẶT LỊCH\]\s*/g, "🌐 Đặt từ Web: ");
-                return (
-                  <View
-                    key={idx}
+
+            {!isEditingOrder ? (
+              <>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={{ paddingBottom: 20 }}
+                >
+                  {selectedOrderDetail?.itemsArr?.map((raw: string, idx: number) => {
+                    const cleanedText = raw
+                      .replace(/\[ĐIỂM THU\]\s*/g, "")
+                      .replace(/\[KHÁCH LẺ\]\s*/g, "")
+                      .replace(/\[WEB ĐẶT LỊCH\]\s*/g, "🌐 Đặt từ Web: ");
+                    return (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.khoPopupItemRow,
+                          {
+                            borderBottomWidth:
+                              idx === selectedOrderDetail.itemsArr.length - 1 ? 0 : 1,
+                            borderBottomColor: "#E2E8F0",
+                          },
+                        ]}
+                      >
+                        <Text style={styles.khoPopupItemText} allowFontScaling={false}>
+                          {cleanedText}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  {isAdmin && selectedOrderDetail?.status !== "COMPLETED" && (
+                    <TouchableOpacity
+                      style={{
+                        flex: 1,
+                        backgroundColor: "#2563EB",
+                        paddingVertical: 14,
+                        borderRadius: 14,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexDirection: "row",
+                        gap: 6,
+                      }}
+                      onPress={() => openEditMode(selectedOrderDetail)}
+                    >
+                      <Ionicons name="create-outline" size={18} color="#FFF" />
+                      <Text
+                        allowFontScaling={false}
+                        style={{ color: "#FFF", fontSize: 15, fontWeight: "800" }}
+                      >
+                        Sửa đơn
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
                     style={[
-                      styles.khoPopupItemRow,
-                      {
-                        borderBottomWidth:
-                          idx === selectedOrderDetail.itemsArr.length - 1 ? 0 : 1,
-                        borderBottomColor: "#E2E8F0",
-                      },
+                      styles.khoPopupActionBtn,
+                      isAdmin &&
+                        selectedOrderDetail?.status !== "COMPLETED" && {
+                          flex: 1,
+                          marginTop: 0,
+                          backgroundColor: "#F1F5F9",
+                        },
                     ]}
+                    onPress={closeDetailModal}
                   >
-                    <Text style={styles.khoPopupItemText} allowFontScaling={false}>
-                      {cleanedText}
+                    <Text
+                      style={[
+                        styles.khoPopupActionText,
+                        isAdmin &&
+                          selectedOrderDetail?.status !== "COMPLETED" && {
+                            color: "#334155",
+                          },
+                      ]}
+                      allowFontScaling={false}
+                    >
+                      Đóng lại
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ paddingBottom: 16 }}
+                >
+                  {/* THÔNG TIN KHÁCH HÀNG */}
+                  <Text
+                    allowFontScaling={false}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color: "#64748B",
+                      marginBottom: 8,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Thông tin khách hàng
+                  </Text>
+
+                  <TextInput
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      marginBottom: 8,
+                    }}
+                    placeholder="Tên khách hàng"
+                    placeholderTextColor="#94A3B8"
+                    allowFontScaling={false}
+                    value={editName}
+                    onChangeText={setEditName}
+                  />
+
+                  <TextInput
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      marginBottom: 8,
+                    }}
+                    placeholder="Số điện thoại"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="phone-pad"
+                    allowFontScaling={false}
+                    value={editPhone}
+                    onChangeText={setEditPhone}
+                  />
+
+                  <TextInput
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      marginBottom: 8,
+                    }}
+                    placeholder="Địa chỉ"
+                    placeholderTextColor="#94A3B8"
+                    allowFontScaling={false}
+                    value={editAddress}
+                    onChangeText={setEditAddress}
+                  />
+
+                  <TextInput
+                    style={{
+                      backgroundColor: "#F8FAFC",
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 14,
+                      color: "#0F172A",
+                      marginBottom: 14,
+                    }}
+                    placeholder="Ghi chú (VD: Lấy ngay, giặt kỹ...)"
+                    placeholderTextColor="#94A3B8"
+                    allowFontScaling={false}
+                    value={editNote}
+                    onChangeText={setEditNote}
+                  />
+
+                  {/* NỘI DUNG CŨ THAM CHIẾU NẾU KHÁCH ĐẶT TỪ WEB CHƯA KHỚP BẢNG GIÁ */}
+                  {unmatchedOriginalItems !== "" && (
+                    <View
+                      style={{
+                        backgroundColor: "#EFF6FF",
+                        borderWidth: 1,
+                        borderColor: "#BFDBFE",
+                        borderRadius: 12,
+                        padding: 10,
+                        marginBottom: 12,
+                      }}
+                    >
+                      <Text
+                        allowFontScaling={false}
+                        style={{ fontSize: 11, fontWeight: "800", color: "#1D4ED8" }}
+                      >
+                        Khách ghi nhận ban đầu:
+                      </Text>
+                      <Text
+                        allowFontScaling={false}
+                        style={{ fontSize: 13, color: "#1E3A8A", marginTop: 2 }}
+                      >
+                        {unmatchedOriginalItems}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* CHỌN MÓN THEO BẢNG GIÁ */}
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text
+                      allowFontScaling={false}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "800",
+                        color: "#64748B",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      Chọn món theo bảng giá
+                    </Text>
+                    <Text
+                      allowFontScaling={false}
+                      style={{ fontSize: 12, fontWeight: "800", color: "#2563EB" }}
+                    >
+                      Đã chọn: {editTotalItemsCount} món
                     </Text>
                   </View>
-                );
-              })}
-            </ScrollView>
-            <TouchableOpacity
-              style={styles.khoPopupActionBtn}
-              onPress={() => setSelectedOrderDetail(null)}
-            >
-              <Text style={styles.khoPopupActionText} allowFontScaling={false}>
-                Đóng lại
-              </Text>
-            </TouchableOpacity>
+
+                  {prices.map((p) => {
+                    const qty = editQuantities[String(p.id)] || 0;
+                    const isSelected = qty > 0;
+                    return (
+                      <View
+                        key={p.id}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          paddingVertical: 10,
+                          paddingHorizontal: 12,
+                          marginBottom: 8,
+                          borderRadius: 14,
+                          borderWidth: 1,
+                          borderColor: isSelected ? "#93C5FD" : "#E2E8F0",
+                          backgroundColor: isSelected ? "#F0F7FF" : "#FFFFFF",
+                        }}
+                      >
+                        <View style={{ flex: 1, paddingRight: 10 }}>
+                          <Text
+                            allowFontScaling={false}
+                            numberOfLines={2}
+                            style={{
+                              fontSize: 14,
+                              fontWeight: isSelected ? "800" : "600",
+                              color: "#0F172A",
+                            }}
+                          >
+                            {p.name}
+                          </Text>
+                          <Text
+                            allowFontScaling={false}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "700",
+                              color: "#059669",
+                              marginTop: 2,
+                            }}
+                          >
+                            {p.price.toLocaleString("vi-VN")}đ
+                          </Text>
+                        </View>
+
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <TouchableOpacity
+                            onPress={() => adjustItemQty(p.id, -1)}
+                            disabled={qty === 0}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: 10,
+                              backgroundColor: qty > 0 ? "#E2E8F0" : "#F1F5F9",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: qty > 0 ? 1 : 0.45,
+                            }}
+                          >
+                            <Ionicons name="remove" size={18} color="#0F172A" />
+                          </TouchableOpacity>
+
+                          <Text
+                            allowFontScaling={false}
+                            style={{
+                              minWidth: 22,
+                              textAlign: "center",
+                              fontSize: 15,
+                              fontWeight: "900",
+                              color: isSelected ? "#2563EB" : "#64748B",
+                            }}
+                          >
+                            {qty}
+                          </Text>
+
+                          <TouchableOpacity
+                            onPress={() => adjustItemQty(p.id, 1)}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: 10,
+                              backgroundColor: "#2563EB",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <Ionicons name="add" size={18} color="#FFF" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* TỔNG TIỀN & NÚT LƯU */}
+                <View
+                  style={{
+                    borderTopWidth: 1,
+                    borderTopColor: "#E2E8F0",
+                    paddingTop: 12,
+                    marginTop: 4,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 12,
+                    }}
+                  >
+                    <Text
+                      allowFontScaling={false}
+                      style={{ fontSize: 14, fontWeight: "700", color: "#475569" }}
+                    >
+                      Tổng tiền mới
+                    </Text>
+                    <Text
+                      allowFontScaling={false}
+                      style={{ fontSize: 18, fontWeight: "900", color: "#FF5B37" }}
+                    >
+                      {editTotalAmount.toLocaleString("vi-VN")}đ
+                    </Text>
+                  </View>
+
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <TouchableOpacity
+                      disabled={isSavingEdit}
+                      onPress={() => setIsEditingOrder(false)}
+                      style={{
+                        flex: 1,
+                        backgroundColor: "#F1F5F9",
+                        paddingVertical: 14,
+                        borderRadius: 14,
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text
+                        allowFontScaling={false}
+                        style={{ color: "#334155", fontSize: 14, fontWeight: "800" }}
+                      >
+                        Quay lại
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={isSavingEdit}
+                      onPress={handleSaveOrderEdit}
+                      style={{
+                        flex: 1.4,
+                        backgroundColor: "#10B981",
+                        paddingVertical: 14,
+                        borderRadius: 14,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: isSavingEdit ? 0.7 : 1,
+                      }}
+                    >
+                      {isSavingEdit ? (
+                        <ActivityIndicator size="small" color="#FFF" />
+                      ) : (
+                        <Text
+                          allowFontScaling={false}
+                          style={{ color: "#FFF", fontSize: 14, fontWeight: "900" }}
+                        >
+                          Lưu thay đổi
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </>
+            )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* POPUP XÁC NHẬN TRẢ HÀNG HOẶC NHẬN ĐỒ WEB */}

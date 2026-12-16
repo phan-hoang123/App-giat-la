@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.PreparedStatement;
@@ -144,6 +145,109 @@ public class OrderController {
         return ResponseEntity.ok(Map.of(
                 "message", "Lưu đơn hàng thành công!",
                 "id", newId
+        ));
+    }
+
+    // 2b. Sua thong tin & danh sach mon theo bang gia (Chi ADMIN)
+    @Transactional
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updateOrder(
+            @PathVariable("id") Long orderId,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        if (!isAdmin(request)) {
+            return ResponseEntity.status(403).body(Map.of(
+                    "error", "Chỉ Quản lý (ADMIN) mới có quyền sửa đơn hàng!"
+            ));
+        }
+
+        var rows = jdbcTemplate.queryForList("SELECT * FROM orders WHERE id = ?", orderId);
+        if (rows.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy đơn hàng cần sửa!"));
+        }
+
+        Map<String, Object> existing = rows.get(0);
+        String currentStatus = existing.get("status") != null
+                ? existing.get("status").toString().trim().toUpperCase()
+                : "";
+        if ("COMPLETED".equals(currentStatus) || "CANCELLED".equals(currentStatus)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Không thể sửa đơn hàng đã trả hoặc đã hủy!"
+            ));
+        }
+
+        String customerName = body.get("customer_name") != null
+                ? body.get("customer_name").toString().trim()
+                : "";
+        String customerPhone = body.get("customer_phone") != null
+                ? body.get("customer_phone").toString().trim()
+                : "";
+        String address = body.get("address") != null
+                ? body.get("address").toString().trim()
+                : "";
+        String items = body.get("items") != null
+                ? body.get("items").toString().trim()
+                : "";
+
+        int totalAmount;
+        try {
+            totalAmount = Integer.parseInt(String.valueOf(body.get("total_amount")).trim());
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Tổng tiền phải là số nguyên hợp lệ!"));
+        }
+
+        if (customerName.isEmpty() || customerName.length() > 100) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Tên khách hàng không hợp lệ (1–100 ký tự)!"));
+        }
+        if (customerPhone.length() > 20 || address.length() > 300 || items.length() > 2000) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Thông tin đơn hàng vượt quá độ dài cho phép!"));
+        }
+        if (items.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng chọn ít nhất 1 món trong bảng giá!"));
+        }
+        if (totalAmount <= 0 || totalAmount > 100_000_000) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Tổng tiền đơn hàng không hợp lệ!"));
+        }
+
+        jdbcTemplate.update(
+                "UPDATE orders SET customer_name = ?, customer_phone = ?, address = ?, items = ?, total_amount = ? WHERE id = ?",
+                customerName, customerPhone, address, items, totalAmount, orderId
+        );
+
+        // Neu the don hang dang gop nhieu dong cung ngay -> xoa cac dong phu da gop vao dong chinh
+        Object rawMerged = body.get("merged_ids");
+        if (rawMerged instanceof List<?> mergedList) {
+            for (Object item : mergedList) {
+                if (item == null) continue;
+                try {
+                    Long extraId = Long.parseLong(item.toString().trim());
+                    if (!extraId.equals(orderId)) {
+                        jdbcTemplate.update(
+                                "DELETE FROM orders WHERE id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')",
+                                extraId
+                        );
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+
+        if (!customerPhone.isEmpty() && !address.isEmpty()) {
+            Integer addrCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM saved_addresses WHERE phone = ? AND address_text = ?",
+                    Integer.class, customerPhone, address
+            );
+            if (addrCount == null || addrCount == 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO saved_addresses (phone, address_text) VALUES (?, ?)",
+                        customerPhone, address
+                );
+            }
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Đã cập nhật đơn hàng thành công!",
+                "id", orderId
         ));
     }
 
