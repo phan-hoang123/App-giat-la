@@ -9,42 +9,42 @@ export const styles = StyleSheet.create({
   // ==========================================
 
   // --- Tab Trạng Thái (Status Tab) ---
-  statusTab: { paddingVertical: 10, borderRadius: 8, backgroundColor: "#F9FAFB", borderWidth: 1, borderColor: "transparent" },
-  statusTabText: { fontSize: 14, color: "#6B7280", fontWeight: "600" },
+  statusTab: { paddingVertical: 10, borderRadius: 14, backgroundColor: "#F1F5F9", borderWidth: 1, borderColor: "transparent" },
+  statusTabText: { fontSize: 13, color: "#64748B", fontWeight: "700" },
 
   // --- Khối Component Đếm Số Lượng (ItemCounter) ---
-  itemCounterContainer: { width: '48%', padding: 10, borderRadius: 12, marginBottom: 12, borderWidth: 1 },
-  itemCounterLabel: { fontSize: 13, fontWeight: "bold", marginBottom: 8, minHeight: 36 },
-  itemCounterControl: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFF", borderRadius: 8, borderWidth: 1 },
-  itemCounterBtn: { paddingHorizontal: 12, paddingVertical: 6 },
+  itemCounterContainer: { width: '48.2%', padding: 12, borderRadius: 16, marginBottom: 12, borderWidth: 1 },
+  itemCounterLabel: { fontSize: 13, fontWeight: "800", marginBottom: 8, minHeight: 36 },
+  itemCounterControl: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFF", borderRadius: 10, borderWidth: 1 },
+  itemCounterBtn: { paddingHorizontal: 12, paddingVertical: 7 },
   itemCounterMinusText: { fontSize: 16, fontWeight: 'bold' },
   itemCounterPlusText: { fontSize: 16, color: "#2563EB", fontWeight: 'bold' },
   itemCounterValueText: { fontSize: 15, fontWeight: "900" },
   
   // --- Khung bố cục cơ bản ---
-  container: { flex: 1, backgroundColor: "#F4F6F9" },
-  body: { flex: 1, paddingHorizontal: 15 },
-  section: { marginBottom: 25 },
-  sectionTitle: { fontSize: isSmallScreen ? 16 : 18, fontWeight: "bold", color: "#111827", marginBottom: 15 },
+  container: { flex: 1, backgroundColor: "#F1F5F9" },
+  body: { flex: 1, paddingHorizontal: 16 },
+  section: { marginBottom: 22 },
+  sectionTitle: { fontSize: isSmallScreen ? 16 : 17, fontWeight: "900", color: "#0F172A", marginBottom: 14, letterSpacing: -0.2 },
   
   // --- Form & Ô nhập liệu (Input) chung ---
   inputGroup: { width: "100%", marginBottom: 15 },
-  inputLabel: { fontSize: 13, fontWeight: "bold", color: "#4B5563", marginBottom: 8, marginLeft: 4 },
-  input: { backgroundColor: "#F9FAFB", borderWidth: 1, borderColor: "#E5E7EB", borderRadius: 6, padding: isSmallScreen ? 12 : 15, fontSize: isSmallScreen ? 14 : 15, color: "#1F2937", marginBottom: 10 },
-  formCard: { backgroundColor: "#FFF", padding: isSmallScreen ? 15 : 20, borderRadius: 10, marginBottom: 15, elevation: 2 },
-  formTitle: { fontSize: 16, fontWeight: "bold", color: "#111827", marginBottom: 15 },
+  inputLabel: { fontSize: 12, fontWeight: "800", color: "#475569", marginBottom: 7, marginLeft: 4, textTransform: "uppercase", letterSpacing: 0.3 },
+  input: { backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 14, padding: isSmallScreen ? 12 : 14, fontSize: isSmallScreen ? 14 : 15, color: "#0F172A", marginBottom: 10 },
+  formCard: { backgroundColor: "#FFFFFF", padding: isSmallScreen ? 16 : 20, borderRadius: 22, marginBottom: 16, borderWidth: 1, borderColor: "#E2E8F0", shadowColor: "#0F172A", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.05, shadowRadius: 14, elevation: 3 },
+  formTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A", marginBottom: 15 },
   
   // --- Header chung của các màn hình con ---
-  moduleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFF", paddingTop: Platform.OS === "ios" ? 50 : 40, paddingBottom: 15, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: "#E5E7EB" },
-  moduleHeaderTop: { backgroundColor: "#FFF", paddingTop: Platform.OS === "ios" ? 50 : 40, paddingBottom: 15, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: "#E5E7EB", flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  moduleTitle: { fontSize: isSmallScreen ? 16 : 18, fontWeight: "bold", color: "#111827" },
-  backBtn: { padding: 10, backgroundColor: "#F3F4F6", borderRadius: 6 }, 
-  backBtnText: { color: "#1F2937", fontWeight: "700", fontSize: 14 },
-  refreshBtn: { padding: 8, backgroundColor: "#F3F4F6", borderRadius: 6 },
+  moduleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFFFFF", paddingTop: Platform.OS === "ios" ? 52 : 42, paddingBottom: 16, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: "#E2E8F0" },
+  moduleHeaderTop: { backgroundColor: "#FFFFFF", paddingTop: Platform.OS === "ios" ? 52 : 42, paddingBottom: 16, paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: "#E2E8F0", flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  moduleTitle: { fontSize: isSmallScreen ? 17 : 19, fontWeight: "900", color: "#0F172A", letterSpacing: -0.3 },
+  backBtn: { paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#F1F5F9", borderRadius: 12 }, 
+  backBtnText: { color: "#0F172A", fontWeight: "800", fontSize: 13 },
+  refreshBtn: { width: 38, height: 38, backgroundColor: "#EFF6FF", borderRadius: 12, alignItems: "center", justifyContent: "center" },
 
   // --- Nút bấm (Button) chung ---
-  submitBtn: { flex: 1, backgroundColor: "#10B981", paddingVertical: 15, paddingHorizontal: 30, borderRadius: 8, alignItems: "center" },
-  submitBtnText: { color: "#FFF", fontSize: 16, fontWeight: "900" },
+  submitBtn: { flex: 1, backgroundColor: "#2563EB", paddingVertical: 15, paddingHorizontal: 28, borderRadius: 14, alignItems: "center", shadowColor: "#2563EB", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 10, elevation: 4 },
+  submitBtnText: { color: "#FFF", fontSize: 15, fontWeight: "900" },
   
   // --- Component Đếm Số Lượng (+ / -) chung ---
   qtyBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#F3F4F6", borderRadius: 6 },
@@ -119,27 +119,27 @@ export const styles = StyleSheet.create({
   // 4. TRANG CHỦ (TrangChu.tsx)
   // ==========================================
 
-  // --- Thanh Header xanh biển ---
-  header: { backgroundColor: "#1E3A8A", paddingTop: Platform.OS === "ios" ? 50 : 40, paddingHorizontal: 20, paddingBottom: 40, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  // --- Thanh Header xanh biển hiện đại ---
+  header: { backgroundColor: "#0B132B", paddingTop: Platform.OS === "ios" ? 52 : 42, paddingHorizontal: 20, paddingBottom: 26, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, shadowColor: "#0B132B", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.22, shadowRadius: 18, elevation: 8 },
   headerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  userInfo: { flexDirection: "row", alignItems: "center" },
-  avatar: { width: 45, height: 45, borderRadius: 12, backgroundColor: "#FFF", justifyContent: "center", alignItems: "center", marginRight: 12 },
-  avatarText: { color: "#1E3A8A", fontSize: 20, fontWeight: "bold" },
-  greeting: { color: "#93C5FD", fontSize: 13, marginBottom: 2 },
-  userName: { color: "#FFF", fontSize: 18, fontWeight: "bold" },
+  userInfo: { flexDirection: "row", alignItems: "center", flex: 1 },
+  avatar: { width: 48, height: 48, borderRadius: 16, backgroundColor: "#2563EB", justifyContent: "center", alignItems: "center", marginRight: 13, borderWidth: 2, borderColor: "rgba(191, 215, 255, 0.35)" },
+  avatarText: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  greeting: { color: "#93C5FD", fontSize: 12, fontWeight: "700", marginBottom: 3 },
+  userName: { color: "#FFFFFF", fontSize: 19, fontWeight: "900", letterSpacing: -0.3 },
   
-  // --- 2 Thẻ Tổng quan (Đơn/Doanh thu) lơ lửng ---
-  statsContainer: { flexDirection: "row", gap: 15, marginBottom: 25, marginTop: 15, zIndex: 10, elevation: 5 },
-  statCard: { flex: 1, backgroundColor: "#FFF", padding: isSmallScreen ? 12 : 15, borderRadius: 10, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 8, elevation: 3 },
-  statLabel: { color: "#6B7280", fontSize: isSmallScreen ? 11 : 13, fontWeight: "600", marginBottom: 8 },
-  statValue: { color: "#1F2937", fontSize: isSmallScreen ? 20 : 24, fontWeight: "900" },
+  // --- 2 Thẻ Tổng quan (Đơn/Doanh thu) ---
+  statsContainer: { flexDirection: "row", gap: 12, marginBottom: 18, marginTop: 16, zIndex: 10 },
+  statCard: { flex: 1, backgroundColor: "#FFFFFF", padding: isSmallScreen ? 14 : 16, borderRadius: 22, borderWidth: 1, borderColor: "#E2E8F0", shadowColor: "#0F172A", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 14, elevation: 3 },
+  statLabel: { color: "#64748B", fontSize: isSmallScreen ? 11 : 12, fontWeight: "700", marginBottom: 6 },
+  statValue: { color: "#0F172A", fontSize: isSmallScreen ? 21 : 24, fontWeight: "900", letterSpacing: -0.5 },
   
   // --- Lưới 6 nút chức năng chính ---
-  gridItemWrapper: { flexBasis: '33.3%', padding: 5 },
-  gridButton: { backgroundColor: "#FFF", paddingVertical: 16, borderRadius: 16, alignItems: "center", elevation: 2, borderWidth: 1, borderColor: '#F3F4F6' },
-  iconContainer: { width: 45, height: 45, borderRadius: 8, justifyContent: "center", alignItems: "center", marginBottom: 8 },
-  gridIcon: { fontSize: 24 },
-  gridText: { fontSize: 11, color: "#4B5563", textAlign: "center", fontWeight: "bold" },
+  gridItemWrapper: { flexBasis: '33.33%', padding: 5 },
+  gridButton: { backgroundColor: "#FFFFFF", paddingVertical: 16, paddingHorizontal: 8, borderRadius: 20, alignItems: "center", borderWidth: 1, borderColor: '#E2E8F0', shadowColor: "#0F172A", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.04, shadowRadius: 10, elevation: 2 },
+  iconContainer: { width: 48, height: 48, borderRadius: 16, justifyContent: "center", alignItems: "center", marginBottom: 9 },
+  gridIcon: { fontSize: 22 },
+  gridText: { fontSize: 12, color: "#1E293B", textAlign: "center", fontWeight: "800" },
   
   // --- Báo cáo Số lượng sản phẩm (Progress Bar) ---
   qtyHeaderBox: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingHorizontal: 4 },
@@ -167,23 +167,23 @@ export const styles = StyleSheet.create({
   dropdownLogoutBtn: { paddingVertical: 14, paddingHorizontal: 16 },
   dropdownLogoutText: { fontSize: 14, color: '#EF4444', fontWeight: 'bold' },
 
-  // --- Thanh Điều Hướng Dưới Cùng (Bottom Tab Bar) ---
-  bottomBar: { flexDirection: "row", justifyContent: "space-around", backgroundColor: "#FFF", paddingBottom: Platform.OS === "ios" ? 25 : 15, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#E5E7EB", position: "absolute", bottom: 0, width: "100%", alignItems: "center", elevation: 15, shadowColor: "#000", shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.1, shadowRadius: 5 },
-  tabItem: { alignItems: "center", justifyContent: "center", flex: 1 },
-  tabIcon: { fontSize: 24, opacity: 0.4 },
+  // --- Thanh Điều Hướng Dưới Cùng (Floating Pill Bottom Tab Bar) ---
+  bottomBar: { flexDirection: "row", justifyContent: "space-around", backgroundColor: "#FFFFFF", paddingBottom: Platform.OS === "ios" ? 24 : 12, paddingTop: 10, paddingHorizontal: 8, borderTopWidth: 1, borderTopColor: "#E2E8F0", position: "absolute", bottom: 0, width: "100%", alignItems: "center", elevation: 18, shadowColor: "#0F172A", shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.08, shadowRadius: 14 },
+  tabItem: { alignItems: "center", justifyContent: "center", flex: 1, paddingVertical: 2 },
+  tabIcon: { fontSize: 22, opacity: 0.45 },
   tabIconActive: { opacity: 1 },
-  tabText: { fontSize: 11, color: "#9CA3AF", marginTop: 4, fontWeight: "600" },
-  tabTextActive: { color: "#1E3A8A" },
+  tabText: { fontSize: 11, color: "#94A3B8", marginTop: 4, fontWeight: "700" },
+  tabTextActive: { color: "#2563EB", fontWeight: "900" },
 
   // ==========================================
   // 5. KHO CHĂN (KhoChan.tsx)
   // ==========================================
 
-  khoContainer: { flex: 1, backgroundColor: "#F4F6F9", width: "100%" },
+  khoContainer: { flex: 1, backgroundColor: "#F1F5F9", width: "100%" },
   
   // --- Thẻ Đơn Hàng (Order Card) ---
-  khoOrderWrapper: { width: "100%", paddingHorizontal: 16, marginBottom: 14 },
-  khoOrderCard: { width: "100%", backgroundColor: "#FFFFFF", borderRadius: 12, padding: 12, borderWidth: 1, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3, elevation: 2 },
+  khoOrderWrapper: { width: "100%", paddingHorizontal: 16, marginBottom: 12 },
+  khoOrderCard: { width: "100%", backgroundColor: "#FFFFFF", borderRadius: 20, padding: 15, borderWidth: 1, shadowColor: "#0F172A", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2 },
   khoOrderRow1: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 },
   khoOrderInfoCol: { flex: 1, paddingRight: 8 },
   khoOrderNameRow: { flexDirection: "row", alignItems: "center", marginBottom: 2 },

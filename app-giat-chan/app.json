@@ -55,8 +55,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "449579c3-181b-49ef-a36c-6038de744b02"
+        "projectId": "f9961e18-5174-4f3d-848e-a719f0695c6f"
       }
-    }
+    },
+    "owner": "hoangphan123"
   }
 }

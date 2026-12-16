@@ -1,20 +1,19 @@
-const SERVER_IP = "http://20.48.3.215:5001";
+import { authFetch } from "./apiClient";
 
 export class TaiChinhService {
   // 1. Tải danh sách toàn bộ giao dịch (Cho màn Thu Chi)
   static async getAllTransactions() {
     try {
-      const res = await fetch(`${SERVER_IP}/api/transactions`);
+      const res = await authFetch("/api/transactions");
       return res.ok ? await res.json() : [];
     } catch { return []; }
   }
 
-  // 2. Tạo phiếu Thu / Chi mới
+  // 2. Tạo phiếu Thu / Chi mới (Chỉ ADMIN)
   static async createTransaction(type: "IN" | "OUT", amount: number, description: string) {
     try {
-      const res = await fetch(`${SERVER_IP}/api/transactions`, {
+      const res = await authFetch("/api/transactions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           trans_code: (type === "IN" ? "THU-" : "CHI-") + Date.now().toString().slice(-4),
           type,
@@ -30,8 +29,8 @@ export class TaiChinhService {
   static async getRawReportData() {
     try {
       const [resTrans, resOrders] = await Promise.all([
-        fetch(`${SERVER_IP}/api/transactions`),
-        fetch(`${SERVER_IP}/api/orders`),
+        authFetch("/api/transactions"),
+        authFetch("/api/orders"),
       ]);
       if (!resTrans.ok || !resOrders.ok) return { transactions: [], orders: [] };
       return { transactions: await resTrans.json(), orders: await resOrders.json() };

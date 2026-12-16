@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { View, Text, ScrollView, TouchableOpacity, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, Linking, Dimensions } from "react-native";
 import { styles } from "../styles/globalStyles";
-import { HeThongService } from "../services/HeThong"; 
+import { HeThongService } from "../services/HeThong";
+import { logoutSession } from "../services/apiClient";
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 const { width } = Dimensions.get('window');
@@ -44,7 +45,7 @@ export default function CaNhan({ onLogout }: any) {
     Alert.alert("Xác nhận", "Bạn có chắc chắn muốn đăng xuất?", [
       { text: "Hủy", style: "cancel" },
       { text: "Đăng xuất", style: "destructive", onPress: async () => {
-          await AsyncStorage.removeItem("user_name");
+          await logoutSession();
           if (onLogout) onLogout(); 
           else Alert.alert("Đăng xuất thành công", "Vui lòng khởi động lại app!");
       }}

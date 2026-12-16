@@ -14,9 +14,15 @@ export default function Index() {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const name = await AsyncStorage.getItem("user_name");
-        if (name) {
+        await AsyncStorage.removeItem("saved_password");
+        const [name, token] = await Promise.all([
+          AsyncStorage.getItem("user_name"),
+          AsyncStorage.getItem("user_token"),
+        ]);
+        if (name && token) {
           setIsAuthenticated(true);
+        } else {
+          await AsyncStorage.multiRemove(["user_token", "user_name", "user_role"]);
         }
       } catch (error) {
         console.log("Lỗi đọc bộ nhớ:", error);

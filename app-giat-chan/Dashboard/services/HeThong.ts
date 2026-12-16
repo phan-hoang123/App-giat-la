@@ -1,15 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const SERVER_IP = "http://20.48.3.215:5001";
+import { authFetch } from './apiClient';
 
 export class HeThongService {
-  // 1. Cập nhật Bảng giá mới lên Đám mây
+  // 1. Cập nhật Bảng giá mới lên Đám mây (Chỉ ADMIN)
   static async updatePrices(prices: any[]) {
     try {
-      const res = await fetch(`${SERVER_IP}/api/prices`, {
+      const res = await authFetch("/api/prices", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prices }), 
+        body: JSON.stringify({ prices }),
       });
       return res.ok;
     } catch {

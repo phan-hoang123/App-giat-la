@@ -1,96 +1,130 @@
-const SERVER_IP = "http://20.48.3.215:5001";
+import { authFetch } from "./apiClient";
 
 export class DonHangService {
   // 1. Lấy bảng giá
   static async getPrices() {
     try {
-      const res = await fetch(`${SERVER_IP}/api/prices`);
+      const res = await authFetch("/api/prices");
       return res.ok ? await res.json() : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   }
 
   // 2. Tạo đơn hàng mới
   static async createOrder(payload: any) {
     try {
-      const res = await fetch(`${SERVER_IP}/api/orders`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+      const res = await authFetch("/api/orders", {
+        method: "POST",
+        body: JSON.stringify(payload),
       });
       return res.ok;
-    } catch { throw new Error("Lỗi mạng"); }
+    } catch {
+      throw new Error("Lỗi mạng");
+    }
   }
 
   // 3. Lấy tất cả đơn hàng (Dành cho Kho Chăn)
   static async getAllOrders() {
     try {
-      const res = await fetch(`${SERVER_IP}/api/orders`);
+      const res = await authFetch("/api/orders");
       return res.ok ? await res.json() : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   }
 
-  // 4. Cập nhật trạng thái đơn hàng (Khi trả hàng)
+  // 4. Cập nhật trạng thái đơn hàng (Khi trả hàng — Chỉ ADMIN)
   static async markOrdersAsCompleted(orderIds: number[]) {
     try {
       await Promise.all(
         orderIds.map((id) =>
-          fetch(`${SERVER_IP}/api/orders/${id}/status`, {
-            method: "PUT", headers: { "Content-Type": "application/json" },
+          authFetch(`/api/orders/${id}/status`, {
+            method: "PUT",
             body: JSON.stringify({ newStatus: "COMPLETED" }),
           })
         )
       );
       return true;
-    } catch { throw new Error("Lỗi cập nhật trạng thái"); }
+    } catch {
+      throw new Error("Lỗi cập nhật trạng thái");
+    }
   }
 
-  // 5. Thống kê sản lượng theo ngày (Cắt từ màn LichSuDonHang sang)
+  // 4b. Xác nhận đã lấy đồ từ Lịch đặt Web -> Đưa vào Kho giặt (NEED_PICKUP)
+  static async confirmWebBookingPickup(orderIds: number[]) {
+    try {
+      await Promise.all(
+        orderIds.map(async (id) => {
+          const res = await authFetch(`/api/orders/${id}/confirm-booking`, {
+            method: "PUT",
+            body: JSON.stringify({ newStatus: "NEED_PICKUP" }),
+          });
+          if (!res.ok) {
+            await authFetch(`/api/orders/${id}/status`, {
+              method: "PUT",
+              body: JSON.stringify({ newStatus: "NEED_PICKUP" }),
+            });
+          }
+        })
+      );
+      return true;
+    } catch {
+      throw new Error("Lỗi tiếp nhận lịch đặt Web");
+    }
+  }
+
+  // 5. Thống kê sản lượng theo ngày
   static async getHistoryStats() {
     const orders = await this.getAllOrders();
     const statsByDate: { [key: string]: any } = {};
 
     orders.forEach((o: any) => {
+      if (o.status === "CANCELLED") return;
       const d = new Date(o.created_at);
       const dateStr = d.toLocaleDateString("vi-VN");
-      
+
       if (!statsByDate[dateStr]) {
         statsByDate[dateStr] = { date: d, orders: 0, items: {}, total: 0 };
       }
       statsByDate[dateStr].orders += 1;
 
-      // Logic bóc tách chuỗi mặt hàng để đếm số lượng
-      let mainItemsLine = o.items.split('\n')[0].replace(/\[.*?\]\s*/g, '');
-      mainItemsLine = mainItemsLine.split(/[-📝]*\s*Ghi chú/)[0].trim();
-      
-      mainItemsLine.split('+').forEach((p: string) => {
+      let mainItemsLine = (o.items || "").split("\n")[0].replace(/\[.*?\]\s*/g, "");
+      mainItemsLine = mainItemsLine.split("| Hẹn lấy:")[0];
+      mainItemsLine = mainItemsLine.split(/[-📝?]*\s*Ghi chú/i)[0].trim();
+
+      mainItemsLine.split("+").forEach((p: string) => {
         const match = p.trim().match(/^(\d+)\s+(.+)$/);
         if (match) {
-          const qty = parseInt(match[1]);
+          const qty = parseInt(match[1], 10);
           const itemName = match[2].trim();
           statsByDate[dateStr].total += qty;
-          statsByDate[dateStr].items[itemName] = (statsByDate[dateStr].items[itemName] || 0) + qty;
+          statsByDate[dateStr].items[itemName] =
+            (statsByDate[dateStr].items[itemName] || 0) + qty;
         }
       });
     });
 
-    // Trả về mảng đã sắp xếp ngày mới nhất lên đầu
     return Object.keys(statsByDate)
-      .map(k => ({ dateStr: k, ...statsByDate[k] }))
+      .map((k) => ({ dateStr: k, ...statsByDate[k] }))
       .sort((a, b) => b.date.getTime() - a.date.getTime());
   }
 
-  // Cắt từ dòng 102 đến 172 của KhoChan_3.tsx dán sang đây, sửa lại thành hàm tĩnh
-  static processOrdersForKho(orders: any[], statusTab: string, dateFilter: string, searchQuery: string) {
-    // 1. Lọc đơn hàng
+  static processOrdersForKho(
+    orders: any[],
+    statusTab: string,
+    dateFilter: string,
+    searchQuery: string
+  ) {
     const filteredOrders = orders.filter((o) => {
+      if (o.status === "CANCELLED") return false;
       const query = searchQuery.toLowerCase().trim();
 
-      // NẾU CÓ TÌM KIẾM: Bỏ qua lọc trạng thái để tìm trên toàn kho, chỉ lọc theo từ khóa
       if (query !== "") {
         const nameLower = (o.customer_name || "").toLowerCase();
+        const codeLower = (o.order_code || "").toLowerCase();
+        const matchPrefix = nameLower.startsWith(query) || nameLower.includes(` ${query}`) || codeLower.includes(query);
 
-        // Thuật toán 1: Tiền tố
-        const matchPrefix = nameLower.startsWith(query) || nameLower.includes(` ${query}`);
-
-        // Thuật toán 2: Chữ cái đầu (Viết tắt)
         const initials = nameLower
           .split(" ")
           .filter((word: string) => word.length > 0)
@@ -98,55 +132,65 @@ export class DonHangService {
           .join("");
         const matchInitials = initials.includes(query.replace(/\s/g, ""));
 
-        // Thuật toán 3: SĐT an toàn
-        const safePhone = (o.customer_phone && o.customer_phone !== "Chưa có SĐT") 
-          ? o.customer_phone.toLowerCase() : "";
-        const matchPhone = safePhone.startsWith(query);
+        const safePhone =
+          o.customer_phone && o.customer_phone !== "Chưa có SĐT"
+            ? o.customer_phone.toLowerCase()
+            : "";
+        const matchPhone = safePhone.startsWith(query) || safePhone.includes(query);
 
-        // Nếu không khớp cái nào thì loại đơn này đi
         if (!matchPrefix && !matchInitials && !matchPhone) return false;
-      } 
-      // NẾU KHÔNG TÌM KIẾM: Lọc theo Tab Trạng Thái bình thường
-      else {
-        if (statusTab === "NEED_PICKUP" && o.status === "COMPLETED") return false;
-        if (statusTab === "COMPLETED" && o.status !== "COMPLETED") return false;
+      } else {
+        if (statusTab === "WEB_BOOKING") {
+          if (o.status !== "WEB_BOOKING") return false;
+        } else if (statusTab === "NEED_PICKUP") {
+          if (o.status === "COMPLETED" || o.status === "WEB_BOOKING") return false;
+        } else if (statusTab === "COMPLETED") {
+          if (o.status !== "COMPLETED") return false;
+        }
       }
 
-      // Lọc theo Ngày tháng (Luôn áp dụng)
       if (dateFilter !== "ALL") {
         const orderTime = new Date(o.created_at).getTime();
         const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfToday = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate()
+        ).getTime();
         if (dateFilter === "TODAY" && orderTime < startOfToday) return false;
-        
+
         const dWeek = new Date(now);
-        const startOfWeek = new Date(dWeek.setDate(dWeek.getDate() - dWeek.getDay() + (dWeek.getDay() === 0 ? -6 : 1))).setHours(0, 0, 0, 0);
+        const startOfWeek = new Date(
+          dWeek.setDate(dWeek.getDate() - dWeek.getDay() + (dWeek.getDay() === 0 ? -6 : 1))
+        ).setHours(0, 0, 0, 0);
         if (dateFilter === "WEEK" && orderTime < startOfWeek) return false;
       }
-      
-      return true; // Giữ lại đơn thỏa mãn
+
+      return true;
     });
 
-    // 2. Gộp đơn hàng cùng nhóm
+    // Gộp đơn hàng cùng nhóm (trừ WEB_BOOKING giữ riêng từng mã lịch hẹn)
     const groupedMap = new Map();
     filteredOrders.forEach((o) => {
       const dateStr = new Date(o.created_at).toLocaleDateString("vi-VN");
-      let uniqueKey = `${o.status}_${o.customer_phone ? o.customer_phone.replace(/\D/g, "") : o.customer_name}_${dateStr}`;
+      const uniqueKey =
+        o.status === "WEB_BOOKING"
+          ? `WEB_${o.id}_${o.order_code}`
+          : `${o.status}_${o.customer_phone ? o.customer_phone.replace(/\D/g, "") : o.customer_name}_${dateStr}`;
 
       if (!groupedMap.has(uniqueKey)) {
-        groupedMap.set(uniqueKey, { ...o, originalIds: [o.id], itemsArr: [o.items] });
+        groupedMap.set(uniqueKey, { ...o, originalIds: [o.id], itemsArr: [o.items || ""] });
       } else {
-        let existing = groupedMap.get(uniqueKey);
+        const existing = groupedMap.get(uniqueKey);
         existing.total_amount += o.total_amount;
         existing.originalIds.push(o.id);
-        existing.itemsArr.push(o.items);
+        existing.itemsArr.push(o.items || "");
         if (new Date(o.created_at).getTime() < new Date(existing.created_at).getTime()) {
           existing.created_at = o.created_at;
         }
       }
     });
 
-    // 3. Sắp xếp đơn ưu tiên
     return Array.from(groupedMap.values()).sort((a, b) => {
       const aText = a.itemsArr.join(" ").toLowerCase();
       const bText = b.itemsArr.join(" ").toLowerCase();
@@ -155,75 +199,88 @@ export class DonHangService {
       if (aText.includes("cuối năm") && !bText.includes("cuối năm")) return 1;
       if (!aText.includes("cuối năm") && bText.includes("cuối năm")) return -1;
 
-      if (statusTab === "NEED_PICKUP") return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      if (statusTab === "NEED_PICKUP") {
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      }
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }
 
-  // Hàm chuyên bóc tách chuỗi văn bản của từng đơn hàng
   static parseOrderItems(itemsArr: string[]) {
-    const isAgent = itemsArr[0].includes("[ĐIỂM THU]");
+    const first = itemsArr[0] || "";
+    const isAgent = first.includes("[ĐIỂM THU]");
+    const isWeb = first.includes("[WEB");
     const aggregatedItems: { [key: string]: number } = {};
-    let finalNotes = new Set<string>();
+    const finalNotes = new Set<string>();
+    const schedules = new Set<string>();
     let isUrgent = false;
 
     itemsArr.forEach((rawItem: string) => {
-      const cleanText = rawItem.replace(/\[ĐIỂM THU\] /g, "").replace(/\[KHÁCH LẺ\] /g, "").trim();
-      const parts = cleanText.split(/[-📝\n]*\s*Ghi chú(?: chung)?:\s*/);
-      const summaryStr = parts[0].trim();
+      const cleanText = (rawItem || "")
+        .replace(/\[ĐIỂM THU\]\s*/g, "")
+        .replace(/\[KHÁCH LẺ\]\s*/g, "")
+        .replace(/\[WEB ĐẶT LỊCH\]\s*/g, "")
+        .replace(/\[WEB\]\s*/g, "")
+        .trim();
+
+      const parts = cleanText.split(/[-📝?\n]*\s*Ghi chú(?: chung)?:\s*/i);
+      let summaryStr = parts[0].trim();
       const noteStr = parts[1] ? parts[1].trim() : "";
+
+      if (summaryStr.includes("| Hẹn lấy:")) {
+        const schedSplit = summaryStr.split("| Hẹn lấy:");
+        summaryStr = schedSplit[0].trim();
+        if (schedSplit[1]?.trim()) schedules.add(schedSplit[1].trim());
+      }
 
       if (noteStr) {
         noteStr.split(",").forEach((n: string) => {
           const cleanNote = n.trim();
           if (cleanNote) {
             finalNotes.add(cleanNote);
-            if (cleanNote.toLowerCase().includes("lấy ngay")) isUrgent = true;
+            if (
+              cleanNote.toLowerCase().includes("lấy ngay") ||
+              cleanNote.toLowerCase().includes("express")
+            ) {
+              isUrgent = true;
+            }
           }
         });
       }
 
       const firstLine = summaryStr.split("\n")[0].trim();
-      firstLine.split("+").forEach((part: string) => {
+      firstLine.split(/\+|,/).forEach((part: string) => {
         const match = part.trim().match(/^(\d+)\s+(.+)$/);
         if (match) {
           const itemName = match[2].trim();
-          aggregatedItems[itemName] = (aggregatedItems[itemName] || 0) + parseInt(match[1], 10);
+          aggregatedItems[itemName] =
+            (aggregatedItems[itemName] || 0) + parseInt(match[1], 10);
         } else if (part.trim() && !part.includes("Chi tiết lô:")) {
           aggregatedItems[part.trim()] = (aggregatedItems[part.trim()] || 0) + 1;
         }
       });
     });
 
-    const itemArr = Object.keys(aggregatedItems).map((k) => `${aggregatedItems[k]} ${k}`);
+    const itemArr = Object.keys(aggregatedItems).map((k) =>
+      aggregatedItems[k] > 1 || /^\d/.test(k) ? `${aggregatedItems[k]} ${k}` : k
+    );
     const combinedNotesText = Array.from(finalNotes).join(", ");
+    const scheduleText = Array.from(schedules).join(" • ");
 
-    return { isAgent, itemArr, combinedNotesText, isUrgent };
+    return { isAgent, isWeb, itemArr, combinedNotesText, scheduleText, isUrgent };
   }
 
   static async getOrders(): Promise<any[]> {
     try {
-      // Gọi API GET đến endpoint /api/orders (Sếp nhớ check lại xem backend có route này chưa nhé)
-      const response = await fetch(`${SERVER_IP}/api/orders`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          // 'Authorization': `Bearer ${await AsyncStorage.getItem('user_token')}` // Mở dòng này ra nếu backend sếp có chặn token
-        }
+      const response = await authFetch("/api/orders", {
+        method: "GET",
       });
-
-      if (!response.ok) {
-        throw new Error('Lỗi khi lấy dữ liệu đơn hàng từ server');
-      }
-
+      if (!response.ok) throw new Error("Lỗi khi lấy dữ liệu đơn hàng từ server");
       const data = await response.json();
-      
-      // Đảm bảo dữ liệu trả về luôn là một mảng
-      return Array.isArray(data) ? data : (data.data || []);
-      
+      return Array.isArray(data) ? data : data.data || [];
     } catch (error) {
       console.error("DonHangService.getOrders Lỗi:", error);
-      return []; // Trả về mảng rỗng để App không bị crash nếu mạng lỗi
+      return [];
     }
   }
 }
