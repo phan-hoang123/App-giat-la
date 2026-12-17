@@ -14,7 +14,15 @@ function Star({ className = '' }) {
  * Một dải marquee vô tận. Chạy bằng gsap.ticker + transform (GPU),
  * tăng tốc theo vận tốc cuộn và ĐỔI CHIỀU khi người dùng cuộn ngược lên.
  */
-function MarqueeRow({ items, speed = 1, reverse = false, outline = false, className = '' }) {
+function MarqueeRow({
+  items,
+  speed = 1,
+  reverse = false,
+  outline = false,
+  strokeColor = 'rgba(37,99,235,0.75)',
+  starClass = 'text-sky-200',
+  className = '',
+}) {
   const wrap = useRef(null);
   const track = useRef(null);
 
@@ -67,12 +75,12 @@ function MarqueeRow({ items, speed = 1, reverse = false, outline = false, classN
       {items.map((t, i) => (
         <span key={`${t}-${i}`} className="flex items-center">
           <span
-            className={`text-display whitespace-nowrap px-6 text-[clamp(2rem,5.4vw,4.75rem)] sm:px-10 ${outline && i % 2 === 0 ? 'text-transparent [-webkit-text-stroke:1.5px_currentColor]' : ''}`}
-            style={outline && i % 2 === 0 ? { WebkitTextStroke: '1.5px rgba(191,215,255,0.85)' } : undefined}
+            className={`text-display whitespace-nowrap px-6 text-[clamp(2rem,5.4vw,4.75rem)] sm:px-10 ${outline && i % 2 === 0 ? 'text-transparent' : ''}`}
+            style={outline && i % 2 === 0 ? { WebkitTextStroke: `1.75px ${strokeColor}` } : undefined}
           >
             {t}
           </span>
-          <Star className="size-6 text-ice sm:size-9" />
+          <Star className={`size-6 sm:size-9 ${starClass}`} />
         </span>
       ))}
     </div>
@@ -92,13 +100,20 @@ export default function Marquee() {
   return (
     <section
       aria-label="Cam kết dịch vụ"
-      className="relative z-10 -mt-px overflow-hidden rounded-t-[2.5rem] bg-cream pb-10 pt-16 shadow-[0_-40px_80px_-30px_rgba(0,0,0,0.5)] sm:rounded-t-[3.5rem] sm:pt-20"
+      className="relative z-10 -mt-px overflow-hidden rounded-t-[2.5rem] border-t border-blue-100 bg-cream pb-10 pt-16 shadow-[0_-24px_54px_-28px_rgba(37,99,235,0.16)] sm:rounded-t-[3.5rem] sm:pt-20"
     >
-      <div className="relative -mx-[5%] w-[110%] -rotate-2 bg-cobalt text-white shadow-[0_30px_60px_-30px_rgba(37,99,235,0.8)]">
-        <MarqueeRow items={MARQUEE_ITEMS} speed={1.1} />
+      <div className="relative -mx-[5%] w-[110%] -rotate-2 bg-cobalt text-white shadow-[0_24px_50px_-24px_rgba(37,99,235,0.55)]">
+        <MarqueeRow items={MARQUEE_ITEMS} speed={1.1} starClass="text-sky-200" />
       </div>
-      <div className="relative -mx-[5%] -mt-3 w-[110%] rotate-[1.5deg] bg-ink text-white">
-        <MarqueeRow items={[...MARQUEE_ITEMS].reverse()} speed={0.8} reverse outline />
+      <div className="relative -mx-[5%] -mt-3 w-[110%] rotate-[1.5deg] border-y-2 border-blue-200 bg-[#EAF2FF] text-ink shadow-sm">
+        <MarqueeRow
+          items={[...MARQUEE_ITEMS].reverse()}
+          speed={0.8}
+          reverse
+          outline
+          strokeColor="rgba(37, 99, 235, 0.78)"
+          starClass="text-cobalt"
+        />
       </div>
     </section>
   );

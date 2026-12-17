@@ -1,27 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gsap } from '../lib/gsap';
 import { useApp } from '../context/AppContext';
 import { useFinePointer } from '../hooks/useMedia';
-import { BRAND, IMAGES, img } from '../data/content';
+import { BRAND, IMAGES, formatVND, img } from '../data/content';
 import MagneticButton, { ArrowIcon } from './MagneticButton';
-
-const BUBBLES = [
-  { x: 4, y: 20, s: 74, d: 0.6, dur: 7 },
-  { x: 41, y: 13, s: 26, d: 1.3, dur: 5 },
-  { x: 49, y: 70, s: 118, d: 0.35, dur: 9, blur: true },
-  { x: 90, y: 11, s: 54, d: 0.9, dur: 6 },
-  { x: 93, y: 74, s: 138, d: 0.25, dur: 10, blur: true },
-  { x: 28, y: 86, s: 40, d: 1.1, dur: 6.5 },
-  { x: 66, y: 36, s: 22, d: 1.5, dur: 4.5 },
-  { x: 13, y: 60, s: 16, d: 1.4, dur: 5.5 },
-  { x: 60, y: 92, s: 58, d: 0.75, dur: 8 },
-];
-
-const STATS = [
-  { value: 15000, suffix: '+', label: 'kg đồ đã giặt sạch', format: true },
-  { value: 4.9, suffix: '★', label: 'từ 2.300+ đánh giá', decimals: 1 },
-  { value: 2, suffix: 'h', label: 'giao nhận nội thành' },
-];
 
 function WaveLayer({ color, opacity, dur, className }) {
   return (
@@ -60,13 +42,134 @@ function CircleText() {
   );
 }
 
+const BUBBLES = [
+  { x: 4, y: 20, s: 74, d: 0.6, dur: 7 },
+  { x: 41, y: 13, s: 26, d: 1.3, dur: 5 },
+  { x: 49, y: 70, s: 118, d: 0.35, dur: 9, blur: true },
+  { x: 90, y: 11, s: 54, d: 0.9, dur: 6 },
+  { x: 93, y: 74, s: 138, d: 0.25, dur: 10, blur: true },
+  { x: 28, y: 86, s: 40, d: 1.1, dur: 6.5 },
+  { x: 66, y: 36, s: 22, d: 1.5, dur: 4.5 },
+  { x: 13, y: 60, s: 16, d: 1.4, dur: 5.5 },
+  { x: 60, y: 92, s: 58, d: 0.75, dur: 8 },
+];
+
 export default function Hero() {
-  const { ready, brand: ctxBrand, openBooking, scrollTo } = useApp();
+  const {
+    ready,
+    brand: ctxBrand,
+    priceList,
+    priceGroups,
+    publicSummary,
+    myDeviceOrder,
+    calcSelection,
+    openBooking,
+    openTracker,
+    scrollTo,
+  } = useApp();
   const brand = ctxBrand || BRAND;
   const fine = useFinePointer();
   const root = useRef(null);
   const inner = useRef(null);
   const [inView, setInView] = useState(true);
+
+  // Số liệu thực tế đồng bộ từ CSDL (không fix cứng số ảo)
+  const liveStats = useMemo(() => {
+    const catalogCount =
+      priceGroups?.reduce((sum, g) => sum + (g.items?.length || 0), 0) ||
+      priceList?.length ||
+      16;
+    const totalOrders = Number(publicSummary?.totalOrders || 0);
+    return [
+      {
+        main: String(catalogCount),
+        suffix: ' món',
+        label: 'dịch vụ niêm yết rõ giá',
+      },
+      totalOrders > 0
+        ? {
+            main: new Intl.NumberFormat('vi-VN').format(totalOrders),
+            suffix: '+',
+            label: 'đơn giặt thực tế tại tiệm',
+          }
+        : {
+            main: String(priceGroups?.length || 4),
+            suffix: ' nhóm',
+            label: 'chăn đệm · rèm · quần áo',
+          },
+      {
+        main: '1:1',
+        suffix: '',
+        label: 'lồng giặt riêng từng hộ',
+      },
+    ];
+  }, [priceList, priceGroups, publicSummary]);
+
+  // Thẻ Máy công nghiệp chỉ hiển thị dữ liệu riêng của chính thiết bị đang truy cập
+  const deviceMachineCard = useMemo(() => {
+    if (myDeviceOrder?.code) {
+      const statusMap = {
+        WEB_BOOKING: {
+          progress: 28,
+          left: 'Đã gửi lịch hẹn',
+          right: 'Theo dõi đơn →',
+        },
+        NEED_PICKUP: {
+          progress: 52,
+          left: 'Đã tiếp nhận kho',
+          right: 'Chờ giặt riêng',
+        },
+        PROCESSING: {
+          progress: 78,
+          left: 'Đang giặt sấy riêng',
+          right: 'Sắp hoàn tất',
+        },
+        COMPLETED: {
+          progress: 100,
+          left: 'Đã giặt thơm sạch',
+          right: 'Hoàn tất ✓',
+        },
+      };
+      const st = statusMap[myDeviceOrder.status] || statusMap.WEB_BOOKING;
+      return {
+        eyebrow: 'Đơn thiết bị này',
+        badge: `#${myDeviceOrder.code}`,
+        title: myDeviceOrder.items || 'Đơn giặt riêng của bạn',
+        progress: st.progress,
+        left: st.left,
+        right: st.right,
+        onClick: () => openTracker(myDeviceOrder.code),
+      };
+    }
+
+    if (calcSelection?.lines?.length > 0) {
+      const preview = calcSelection.lines
+        .slice(0, 2)
+        .map((l) => `${l.q} ${l.name}`)
+        .join(' · ');
+      const extra =
+        calcSelection.lines.length > 2 ? ` +${calcSelection.lines.length - 2}` : '';
+      return {
+        eyebrow: 'Máy công nghiệp',
+        badge: `Đang chọn (${calcSelection.lines.length})`,
+        title: `${preview}${extra}`,
+        progress: 64,
+        left: `Tạm tính ${formatVND(calcSelection.total)}`,
+        right: 'Xem đơn nhẩm →',
+        onClick: () => scrollTo('#bang-gia'),
+      };
+    }
+
+    return {
+      eyebrow: 'Máy công nghiệp',
+      badge: '1 Máy · 1 Khách',
+      title: 'Lồng giặt riêng từng hộ gia đình',
+      progress: 100,
+      left: 'Không giặt chung đồ',
+      right: 'Tính giá ngay →',
+      onClick: () => scrollTo('#bang-gia'),
+    };
+  }, [myDeviceOrder, calcSelection, openTracker, scrollTo]);
 
   // Trạng thái ban đầu (trước khi preloader mở màn)
   useLayoutEffect(() => {
@@ -81,7 +184,7 @@ export default function Hero() {
     return () => ctx.revert();
   }, []);
 
-  // Intro: Masked line reveal + bong bóng + counter
+  // Intro: Masked line reveal + bong bóng
   useEffect(() => {
     if (!ready || !root.current) return undefined;
     const ctx = gsap.context(() => {
@@ -91,25 +194,6 @@ export default function Hero() {
         .to('.hero-visual-img', { scale: 1.12, duration: 2.2 }, 0.1)
         .to('.hero-fade', { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.08 }, 0.45)
         .to('.hero-bubble', { scale: 1, autoAlpha: 1, duration: 1.4, stagger: 0.06, ease: 'elastic.out(1, 0.6)' }, 0.5);
-
-      gsap.utils.toArray('[data-count]').forEach((el) => {
-        const end = parseFloat(el.dataset.count);
-        const dec = parseInt(el.dataset.decimals || '0', 10);
-        const fmt = el.dataset.format === 'true';
-        const o = { v: 0 };
-        tl.to(
-          o,
-          {
-            v: end,
-            duration: 2,
-            ease: 'power2.out',
-            onUpdate: () => {
-              el.textContent = fmt ? new Intl.NumberFormat('vi-VN').format(Math.round(o.v)) : o.v.toFixed(dec).replace('.', ',');
-            },
-          },
-          0.8
-        );
-      });
     }, root.current);
     return () => ctx.revert();
   }, [ready]);
@@ -125,9 +209,9 @@ export default function Hero() {
         scrollTrigger: { trigger: root.current, start: 'top top', end: 'bottom top', scrub: true },
       });
       gsap.to(inner.current, {
-        scale: 0.9,
-        opacity: 0.35,
-        borderRadius: 48,
+        scale: 0.96,
+        opacity: 0.9,
+        borderRadius: 40,
         ease: 'none',
         scrollTrigger: {
           trigger: root.current,
@@ -172,7 +256,7 @@ export default function Hero() {
   }, []);
 
   return (
-    <section id="top" ref={root} className="relative z-0 bg-ink">
+    <section id="top" ref={root} className="relative z-0 bg-cream-2">
       <div ref={inner} className="mesh-cream grain relative min-h-[100svh] origin-top overflow-hidden will-change-transform">
         {/* SVG displacement – chỉ render trên desktop có chuột để tiết kiệm pin & GPU điện thoại */}
         {fine && (
@@ -205,7 +289,7 @@ export default function Hero() {
         <div className="container-x relative grid min-h-[100svh] grid-cols-1 items-center gap-8 pb-12 pt-22 sm:gap-10 sm:pt-32 lg:grid-cols-12 lg:gap-6 lg:pb-16">
           {/* Nội dung */}
           <div className="relative z-30 lg:col-span-7">
-            <div className="hero-fade glass mb-5 inline-flex max-w-full items-center gap-2 rounded-full py-1.5 pl-2.5 pr-3.5 text-xs font-medium text-ink/80 sm:mb-7 sm:text-[13px]">
+            <div className="hero-fade glass mb-5 inline-flex max-w-full items-center gap-2 rounded-full py-1.5 pl-2.5 pr-3.5 text-xs font-semibold text-slate-700 sm:mb-7 sm:text-[13px]">
               <span className="relative flex size-2 shrink-0 sm:size-2.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cobalt/60" />
                 <span className="relative inline-flex size-2 rounded-full bg-cobalt sm:size-2.5" />
@@ -223,13 +307,13 @@ export default function Hero() {
                 </span>
               </span>
               <span className="hero-line line-mask mt-2 sm:mt-3 lg:mt-5">
-                <span className="line-inner font-serif text-[0.38em] font-medium italic tracking-normal text-ink/70 sm:text-[0.34em]">
+                <span className="line-inner font-serif text-[0.38em] font-medium italic tracking-normal text-slate-700 sm:text-[0.34em]">
                   — Chăm sóc từng sợi vải
                 </span>
               </span>
             </h1>
 
-            <p className="hero-fade mt-5 max-w-lg text-[15px] leading-relaxed text-ink/65 sm:mt-7 sm:text-lg">
+            <p className="hero-fade mt-5 max-w-lg text-[15px] leading-relaxed text-slate-600 sm:mt-7 sm:text-lg">
               Chuyên giặt sấy chăn đông, chăn tuyết, đệm bông ép 3 mảnh, mành rèm, thảm trải và quần áo gia đình. Máy công nghiệp lồng lớn, sấy khô thơm lâu – thu gom và giao trả tận nhà.
             </p>
 
@@ -242,17 +326,15 @@ export default function Hero() {
               </MagneticButton>
             </div>
 
-            <dl className="hero-fade mt-8 grid max-w-xl grid-cols-3 gap-3 border-t border-ink/10 pt-5 sm:mt-12 sm:gap-8 sm:pt-6">
-              {STATS.map((s) => (
+            <dl className="hero-fade mt-8 grid max-w-xl grid-cols-3 gap-3 border-t border-slate-200/90 pt-5 sm:mt-12 sm:gap-8 sm:pt-6">
+              {liveStats.map((s) => (
                 <div key={s.label}>
                   <dt className="sr-only">{s.label}</dt>
                   <dd className="text-display text-xl text-ink sm:text-4xl">
-                    <span data-count={s.value} data-decimals={s.decimals || 0} data-format={s.format ? 'true' : 'false'}>
-                      0
-                    </span>
-                    <span className="text-cobalt">{s.suffix}</span>
+                    <span>{s.main}</span>
+                    {s.suffix && <span className="text-cobalt">{s.suffix}</span>}
                   </dd>
-                  <dd className="mt-0.5 text-[11px] leading-snug text-ink/55 sm:mt-1 sm:text-sm">{s.label}</dd>
+                  <dd className="mt-0.5 text-[11px] leading-snug text-slate-600 sm:mt-1 sm:text-sm">{s.label}</dd>
                 </div>
               ))}
             </dl>
@@ -261,7 +343,7 @@ export default function Hero() {
           {/* Visual */}
           <div className="hero-visual-wrap relative z-10 mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
             <div className="relative aspect-[5/4] w-full sm:aspect-[4/5] lg:max-h-[74vh]">
-              <div className="hero-visual blob absolute inset-0 overflow-hidden bg-mist shadow-[0_32px_64px_-24px_rgba(11,19,43,0.45)]">
+              <div className="hero-visual blob absolute inset-0 overflow-hidden bg-mist shadow-[0_28px_60px_-22px_rgba(37,99,235,0.24)]">
                 <img
                   src={img(IMAGES.hero, 1100)}
                   alt="Chồng chăn len mềm mại vừa được giặt sấy thơm tho"
@@ -269,13 +351,13 @@ export default function Hero() {
                   style={fine && inView ? { filter: 'url(#fabric-wave)' } : undefined}
                   fetchpriority="high"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-cobalt/35 via-transparent to-transparent" />
-                <WaveLayer color="#BFD7FF" opacity={0.55} dur="11s" className="bottom-0 h-16 sm:h-20" />
-                <WaveLayer color="#2563EB" opacity={0.45} dur="7s" className="-bottom-2 h-12 sm:h-16" />
+                <div className="absolute inset-0 bg-gradient-to-t from-cobalt/20 via-transparent to-transparent" />
+                <WaveLayer color="#BFDBFE" opacity={0.6} dur="11s" className="bottom-0 h-16 sm:h-20" />
+                <WaveLayer color="#2563EB" opacity={0.35} dur="7s" className="-bottom-2 h-12 sm:h-16" />
               </div>
 
               {/* Ảnh vải lanh tròn – chỉ hiện từ tablet để màn điện thoại gọn gàng */}
-              <div className="hero-fade absolute -bottom-6 -left-4 hidden size-32 overflow-hidden rounded-full border-[6px] border-cream shadow-xl sm:block lg:-left-14 lg:size-36">
+              <div className="hero-fade absolute -bottom-6 -left-4 hidden size-32 overflow-hidden rounded-full border-[6px] border-white shadow-lg sm:block lg:-left-14 lg:size-36">
                 <img src={img(IMAGES.linen, 400)} alt="" className="h-full w-full object-cover" loading="lazy" />
               </div>
 
@@ -284,21 +366,34 @@ export default function Hero() {
                 <CircleText />
               </div>
 
-              {/* Thẻ kính "Đang giặt" */}
-              <div className="hero-fade glass absolute inset-x-3 bottom-3 rounded-2xl p-3.5 sm:inset-x-auto sm:bottom-10 sm:right-[-1.5rem] sm:w-60 sm:rounded-3xl sm:p-4">
-                <div className="flex items-center justify-between">
-                  <span className="eyebrow text-[10px] text-ink/55">Máy công nghiệp</span>
-                  <span className="rounded-full bg-cobalt/10 px-2 py-0.5 text-[10px] font-semibold text-cobalt">Giặt riêng</span>
+              {/* Thẻ kính Máy công nghiệp — Cô lập dữ liệu theo riêng thiết bị này */}
+              <button
+                type="button"
+                onClick={deviceMachineCard.onClick}
+                className="hero-fade group absolute inset-x-3 bottom-3 rounded-2xl border border-blue-200 bg-white/95 p-3.5 text-left shadow-[0_20px_44px_-16px_rgba(15,23,42,0.24)] backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-cobalt/50 sm:inset-x-auto sm:bottom-10 sm:right-[-1.5rem] sm:w-68 sm:rounded-3xl sm:p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="eyebrow text-[10px] font-bold text-slate-600">{deviceMachineCard.eyebrow}</span>
+                  <span className="shrink-0 rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold text-cobalt-2 ring-1 ring-blue-200/80">
+                    {deviceMachineCard.badge}
+                  </span>
                 </div>
-                <p className="mt-1.5 text-xs font-semibold text-ink sm:mt-2 sm:text-sm">2 Chăn to · 1 Đệm 3 mảnh</p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/10 sm:mt-3">
-                  <div className="h-full w-[76%] rounded-full bg-gradient-to-r from-cobalt to-ice" />
+                <p className="mt-1.5 line-clamp-1 text-xs font-bold text-ink sm:mt-2 sm:text-sm">
+                  {deviceMachineCard.title}
+                </p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 sm:mt-3">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-cobalt to-sky-400 transition-all duration-500"
+                    style={{ width: `${deviceMachineCard.progress}%` }}
+                  />
                 </div>
-                <div className="mt-1.5 flex justify-between text-[11px] text-ink/55 sm:mt-2">
-                  <span>Sấy khô thơm dịu</span>
-                  <span>Sắp hoàn tất</span>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 sm:mt-2">
+                  <span className="truncate">{deviceMachineCard.left}</span>
+                  <span className="shrink-0 font-bold text-cobalt-2 group-hover:underline">
+                    {deviceMachineCard.right}
+                  </span>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
         </div>

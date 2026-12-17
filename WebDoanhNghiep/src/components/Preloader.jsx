@@ -96,26 +96,26 @@ export default function Preloader({ onReveal }) {
   }, []);
 
   return (
-    <div ref={root} className="fixed inset-0 z-0 overflow-hidden mesh-ink text-white" aria-busy="true" aria-label="Đang tải trang">
+    <div ref={root} className="fixed inset-0 z-0 overflow-hidden mesh-ink text-ink" aria-busy="true" aria-label="Đang tải trang">
       <div ref={ui} className="absolute inset-0">
         <div className="container-x flex items-center justify-between pt-8" data-pl-fade>
           <div className="flex items-baseline gap-2">
-            <span className="text-display text-2xl tracking-tight">{brand.name}</span>
-            <span className="eyebrow text-ice/70">{brand.suffix}</span>
+            <span className="text-display text-2xl tracking-tight text-ink">{brand.name}</span>
+            <span className="eyebrow text-cobalt">{brand.suffix}</span>
           </div>
-          <span className="eyebrow hidden text-white/50 sm:block">Hotline / Zalo · {brand.hotline}</span>
+          <span className="eyebrow hidden text-slate-500 sm:block">Hotline / Zalo · {brand.hotline}</span>
         </div>
 
         <div className="absolute bottom-8 left-0 right-0">
           <div className="container-x flex items-end justify-between gap-6">
             <div className="max-w-xs" data-pl-fade>
-              <p className="font-serif text-xl italic text-ice/90">{(brand.slogan || BRAND.slogan).split('–')[0]}</p>
-              <p className="mt-2 text-sm text-white/50">Đang chuẩn bị không gian thơm sạch cho bạn…</p>
-              <div className="mt-5 h-px w-56 overflow-hidden bg-white/15">
+              <p className="font-serif text-xl italic text-cobalt-2">{(brand.slogan || BRAND.slogan).split('–')[0]}</p>
+              <p className="mt-2 text-sm text-slate-600">Đang chuẩn bị không gian thơm sạch cho bạn…</p>
+              <div className="mt-5 h-1 w-56 overflow-hidden rounded-full bg-blue-200/80">
                 <div ref={bar} className="h-full w-full origin-left bg-cobalt" />
               </div>
             </div>
-            <div className="text-display flex items-start leading-none" data-pl-fade>
+            <div className="text-display flex items-start leading-none text-ink" data-pl-fade>
               <span ref={counter} className="text-[26vw] tabular-nums sm:text-[17vw] lg:text-[13vw]">
                 0
               </span>
@@ -127,27 +127,27 @@ export default function Preloader({ onReveal }) {
 
       {/* Lồng giặt */}
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div ref={drumWrap} className="relative size-44 sm:size-56">
-          <div className="absolute inset-0 rounded-full border border-white/15" />
-          <div className="absolute inset-3 overflow-hidden rounded-full bg-white/[0.03]">
+        <div ref={drumWrap} className="relative size-44 rounded-full bg-white shadow-[0_24px_60px_-20px_rgba(37,99,235,0.24)] sm:size-56">
+          <div className="absolute inset-0 rounded-full border-2 border-blue-200" />
+          <div className="absolute inset-3 overflow-hidden rounded-full bg-sky-50">
             <div ref={water} className="absolute inset-0">
               <div className="absolute -top-4 left-0 h-8 w-[200%] wave-track" style={{ '--dur': '2.4s' }}>
                 <svg viewBox="0 0 400 32" preserveAspectRatio="none" className="h-full w-full">
-                  <path d="M0 16 Q50 0 100 16 T200 16 T300 16 T400 16 V32 H0 Z" fill="#2563EB" fillOpacity="0.85" />
+                  <path d="M0 16 Q50 0 100 16 T200 16 T300 16 T400 16 V32 H0 Z" fill="#3B82F6" fillOpacity="0.85" />
                 </svg>
               </div>
-              <div className="absolute inset-x-0 bottom-0 top-3 bg-gradient-to-b from-cobalt/85 to-[#1E3A8A]" />
+              <div className="absolute inset-x-0 bottom-0 top-3 bg-gradient-to-b from-[#3B82F6]/85 to-cobalt" />
             </div>
           </div>
           <svg ref={drum} viewBox="0 0 200 200" className="absolute inset-0 h-full w-full">
-            <circle cx="100" cy="100" r="80" fill="none" stroke="#BFD7FF" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="2 10" />
-            <circle cx="100" cy="100" r="64" fill="none" stroke="#fff" strokeOpacity="0.25" strokeWidth="1" />
+            <circle cx="100" cy="100" r="80" fill="none" stroke="#2563EB" strokeOpacity="0.45" strokeWidth="1.6" strokeDasharray="2 10" />
+            <circle cx="100" cy="100" r="64" fill="none" stroke="#1E40AF" strokeOpacity="0.22" strokeWidth="1" />
             {[0, 120, 240].map((a) => (
-              <rect key={a} x="97" y="22" width="6" height="22" rx="3" fill="#BFD7FF" fillOpacity="0.8" transform={`rotate(${a} 100 100)`} />
+              <rect key={a} x="97" y="22" width="6" height="22" rx="3" fill="#2563EB" fillOpacity="0.75" transform={`rotate(${a} 100 100)`} />
             ))}
-            <circle cx="72" cy="66" r="6" fill="#fff" fillOpacity="0.6" />
+            <circle cx="72" cy="66" r="6" fill="#ffffff" fillOpacity="0.85" />
           </svg>
-          <div className="absolute inset-0 rounded-full shadow-[inset_0_0_40px_rgba(191,215,255,0.15)]" />
+          <div className="absolute inset-0 rounded-full shadow-[inset_0_0_32px_rgba(37,99,235,0.12)]" />
         </div>
       </div>
     </div>

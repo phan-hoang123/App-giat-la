@@ -101,7 +101,7 @@ export default function Navbar() {
                   <a
                     href={l.href}
                     onClick={go(l.href)}
-                    className="block rounded-full px-3.5 py-2 text-sm font-medium text-ink/75 transition-colors duration-200 hover:bg-ink/6 hover:text-ink"
+                    className="block rounded-full px-3.5 py-2 text-sm font-semibold text-slate-700 transition-colors duration-200 hover:bg-blue-50 hover:text-cobalt"
                   >
                     {l.label}
                   </a>
@@ -117,7 +117,7 @@ export default function Navbar() {
                 setHovered(false);
                 openTracker('');
               }}
-              className="hidden items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-ink/75 transition-colors duration-200 hover:bg-ink/6 hover:text-cobalt min-[390px]:inline-flex sm:px-3 sm:py-2"
+              className="hidden items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold text-slate-700 transition-colors duration-200 hover:bg-blue-50 hover:text-cobalt min-[390px]:inline-flex sm:px-3 sm:py-2"
             >
               Tra cứu
             </button>
@@ -170,7 +170,7 @@ export default function Navbar() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="mesh-ink safe-bottom fixed inset-0 z-40 flex flex-col justify-between overflow-y-auto bg-ink px-5 pb-8 pt-22 text-white lg:hidden"
+            className="mesh-ink safe-bottom fixed inset-0 z-40 flex flex-col justify-between overflow-y-auto px-5 pb-8 pt-22 text-ink lg:hidden"
             data-lenis-prevent
           >
             <ul className="space-y-1">
@@ -182,9 +182,9 @@ export default function Navbar() {
                     initial={{ opacity: 0, x: -12 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.28, delay: 0.03 + i * 0.035 }}
-                    className="text-display flex items-baseline gap-3 rounded-2xl py-2.5 text-[clamp(1.75rem,8.5vw,2.5rem)] leading-[1.15] active:bg-white/5"
+                    className="text-display flex items-baseline gap-3 rounded-2xl px-2 py-2.5 text-[clamp(1.75rem,8.5vw,2.5rem)] leading-[1.15] text-ink active:bg-blue-100/70"
                   >
-                    <span className="text-xs font-semibold tracking-widest text-ice/55">
+                    <span className="text-xs font-extrabold tracking-widest text-cobalt">
                       0{i + 1}
                     </span>
                     {l.label}
@@ -193,14 +193,14 @@ export default function Navbar() {
               ))}
             </ul>
 
-            <div className="mt-6 space-y-2.5 border-t border-white/10 pt-5">
+            <div className="mt-6 space-y-2.5 border-t border-blue-200/90 pt-5">
               <button
                 type="button"
                 onClick={() => {
                   setMenu(false);
                   setTimeout(() => openBooking(), 160);
                 }}
-                className="h-13 w-full rounded-full bg-cobalt text-[15px] font-bold text-white active:scale-[0.99]"
+                className="h-13 w-full rounded-full bg-cobalt text-[15px] font-bold text-white shadow-md shadow-cobalt/25 active:scale-[0.99]"
               >
                 Đặt lịch thu gom tận nhà
               </button>
@@ -210,14 +210,14 @@ export default function Navbar() {
                   setMenu(false);
                   setTimeout(() => openTracker(''), 160);
                 }}
-                className="h-12 w-full rounded-full border border-white/20 bg-white/6 text-sm font-semibold text-white active:bg-white/12"
+                className="h-12 w-full rounded-full border border-slate-300 bg-white text-sm font-bold text-ink shadow-xs active:bg-blue-50"
               >
                 Tra cứu tiến độ đơn giặt
               </button>
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <a
                   href={`tel:${brand.hotlineRaw}`}
-                  className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 text-xs font-semibold text-ice"
+                  className="flex h-11 items-center justify-center gap-2 rounded-full border border-blue-200 bg-white text-xs font-bold text-cobalt-2 shadow-xs"
                 >
                   <PhoneIcon className="size-3.5" /> {brand.hotline}
                 </a>
@@ -225,7 +225,7 @@ export default function Navbar() {
                   href={brand.zalo}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex h-11 items-center justify-center rounded-full bg-[#0068FF]/90 text-xs font-bold text-white"
+                  className="flex h-11 items-center justify-center rounded-full bg-[#0068FF] text-xs font-bold text-white shadow-xs"
                 >
                   Nhắn Zalo ngay
                 </a>

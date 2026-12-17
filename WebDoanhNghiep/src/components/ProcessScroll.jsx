@@ -18,14 +18,14 @@ const STEAM = Array.from({ length: 7 }, (_, i) => ({
   dx: (i % 2 ? 1 : -1) * 24,
 }));
 
-function ShirtIcon({ className }) {
+function ShirtIcon({ className, style }) {
   return (
-    <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
+    <svg viewBox="0 0 48 48" className={className} style={style} fill="none" aria-hidden="true">
       <path
         d="M17 6c1.5 3 4 4.5 7 4.5S29.5 9 31 6l9 4.5 5 9-6.5 3.5-3-4.5V42H12.5V18.5l-3 4.5L3 19.5l5-9L17 6Z"
         fill="currentColor"
-        stroke="rgba(11,19,43,0.25)"
-        strokeWidth="1.5"
+        stroke="#ffffff"
+        strokeWidth="2.2"
         strokeLinejoin="round"
       />
     </svg>
@@ -40,15 +40,15 @@ function MobileProcessTimeline() {
     <section
       id="quy-trinh"
       aria-label="Quy trình giặt sấy 4 bước"
-      className="mesh-ink relative z-10 overflow-hidden rounded-t-[2.25rem] py-16 text-white sm:py-24"
+      className="mesh-ink scroll-mt-24 relative z-10 overflow-hidden rounded-t-[2.25rem] border-t border-blue-200/80 py-16 text-ink sm:py-24"
     >
-      <div className="grain pointer-events-none absolute inset-0 opacity-40" />
+      <div className="grain pointer-events-none absolute inset-0 opacity-30" />
       <div className="container-x relative">
-        <span className="eyebrow text-ice/75">(02) — Quy trình 4 bước</span>
-        <h2 className="text-display mt-3 text-[clamp(2rem,8.5vw,3.4rem)]">
-          Hành trình chăm sóc <span className="font-serif font-medium italic text-ice">từng chiếc chăn</span>
+        <span className="eyebrow text-cobalt">(02) — Quy trình 4 bước</span>
+        <h2 className="text-display mt-3 text-[clamp(2rem,8.5vw,3.4rem)] text-ink">
+          Hành trình chăm sóc <span className="font-serif font-medium italic text-cobalt">từng chiếc chăn</span>
         </h2>
-        <p className="mt-3 max-w-md text-sm leading-relaxed text-white/65 sm:text-base">
+        <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-600 sm:text-base">
           Từ lúc tiếp nhận, giặt lồng công nghiệp cho đến sấy khô đóng túi – mọi công đoạn đều minh bạch và sạch khuẩn.
         </p>
 
@@ -60,39 +60,42 @@ function MobileProcessTimeline() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-40px' }}
               transition={{ duration: 0.45, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
-              className="relative overflow-hidden rounded-3xl border border-white/12 p-5 shadow-xl"
-              style={{ backgroundColor: s.bg }}
+              className="relative overflow-hidden rounded-3xl border border-blue-200/90 bg-white p-5 shadow-[0_16px_38px_-20px_rgba(15,23,42,0.14)]"
             >
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-1.5"
+                style={{ backgroundColor: s.accent }}
+              />
               <div className="flex items-center gap-4">
-                <div className="relative size-18 shrink-0 overflow-hidden rounded-full border-2 border-white/25 bg-ink shadow-md">
+                <div className="relative size-18 shrink-0 overflow-hidden rounded-full border-2 border-blue-200 bg-slate-900 shadow-md">
                   <img
                     src={img(s.image, 360)}
                     alt={s.title}
                     loading="lazy"
                     className="h-full w-full object-cover"
                   />
-                  <div className="absolute inset-0 rounded-full shadow-[inset_0_0_18px_rgba(0,0,0,0.45)]" />
+                  <div className="absolute inset-0 rounded-full shadow-[inset_0_0_16px_rgba(15,23,42,0.35)]" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <span
-                    className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider text-ink"
+                    className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider text-white shadow-xs"
                     style={{ backgroundColor: s.accent }}
                   >
                     BƯỚC {s.no}
                   </span>
-                  <h3 className="text-display mt-1.5 text-xl leading-snug text-white">
+                  <h3 className="text-display mt-1.5 text-xl leading-snug text-ink">
                     {s.title}
                   </h3>
                 </div>
               </div>
 
-              <p className="mt-3.5 text-sm leading-relaxed text-white/75">{s.desc}</p>
+              <p className="mt-3.5 text-sm leading-relaxed text-slate-600">{s.desc}</p>
 
               <div className="mt-4 flex flex-wrap gap-1.5">
                 {s.meta.map((m) => (
                   <span
                     key={m}
-                    className="rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] font-semibold text-white/90"
+                    className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-700"
                   >
                     {m}
                   </span>
@@ -207,15 +210,15 @@ function DesktopProcessPin() {
       <section
         id="quy-trinh"
         ref={root}
-        className="relative z-10 h-[100svh] overflow-hidden text-white"
+        className="relative z-10 h-[100svh] overflow-hidden border-y border-blue-200/70 text-ink"
         style={{ backgroundColor: PROCESS_STEPS[0].bg, '--accent': PROCESS_STEPS[0].accent }}
         aria-label="Quy trình giặt sấy 4 bước"
       >
       <div
-        className="pointer-events-none absolute inset-0 opacity-60"
+        className="pointer-events-none absolute inset-0 opacity-55"
         style={{
           background:
-            'radial-gradient(50% 45% at 75% 45%, color-mix(in srgb, var(--accent) 35%, transparent), transparent 70%)',
+            'radial-gradient(48% 45% at 75% 46%, color-mix(in srgb, var(--accent) 18%, white), transparent 72%)',
         }}
       />
       <div className="grain pointer-events-none absolute inset-0" />
@@ -227,7 +230,7 @@ function DesktopProcessPin() {
             className={`proc-num text-display block whitespace-nowrap tabular-nums text-[30vw] leading-none text-transparent ${
               i === 0 ? 'relative' : 'absolute inset-0'
             }`}
-            style={{ WebkitTextStroke: '1px rgba(255,255,255,0.09)' }}
+            style={{ WebkitTextStroke: '1.6px rgba(37, 99, 235, 0.14)' }}
           >
             {s.no}
           </span>
@@ -237,8 +240,8 @@ function DesktopProcessPin() {
       <div className="container-x relative grid h-full grid-cols-2 grid-rows-[1fr_auto] gap-4 gap-x-16 pb-10 pt-28">
         <div className="relative flex flex-col justify-center">
           <div className="flex items-center gap-4">
-            <span className="eyebrow text-white/50">(02) — Quy trình</span>
-            <span className="h-px w-10 bg-white/20" />
+            <span className="eyebrow font-bold text-slate-600">(02) — Quy trình</span>
+            <span className="h-px w-10 bg-slate-300" />
             <span className="inline-flex h-5 items-start overflow-hidden font-display text-sm font-extrabold tracking-tight tabular-nums">
               <span
                 className="proc-counter flex flex-col self-start will-change-transform"
@@ -250,30 +253,33 @@ function DesktopProcessPin() {
                   </span>
                 ))}
               </span>
-              <span className="flex h-5 shrink-0 items-center leading-none text-white/40">
+              <span className="flex h-5 shrink-0 items-center leading-none text-slate-500">
                 &nbsp;/ {String(n).padStart(2, '0')}
               </span>
             </span>
           </div>
-          <h2 className="text-display mt-4 text-[clamp(2.2rem,4vw,3.8rem)]">
+          <h2 className="text-display mt-4 text-[clamp(2.2rem,4vw,3.8rem)] text-ink">
             Hành trình của{' '}
             <span className="font-serif font-medium italic" style={{ color: 'var(--accent)' }}>
               từng sợi vải
             </span>
           </h2>
 
-          <div className="relative mt-10 grid">
+          <div className="relative mt-8 grid">
             {PROCESS_STEPS.map((s) => (
-              <article key={s.no} className="proc-text col-start-1 row-start-1">
-                <h3 className="text-display text-[clamp(2.2rem,3.2vw,3rem)]">
+              <article
+                key={s.no}
+                className="proc-text col-start-1 row-start-1 rounded-3xl border border-white/90 bg-white/82 p-7 shadow-[0_22px_50px_-26px_rgba(15,23,42,0.16)] backdrop-blur-md"
+              >
+                <h3 className="text-display text-[clamp(1.9rem,2.8vw,2.65rem)] text-ink">
                   <span style={{ color: 'var(--accent)' }}>{s.no}.</span> {s.title}
                 </h3>
-                <p className="mt-5 max-w-lg text-lg leading-relaxed text-white/70">{s.desc}</p>
-                <div className="mt-6 flex flex-wrap gap-2">
+                <p className="mt-4 max-w-lg text-[16.5px] leading-relaxed text-slate-700">{s.desc}</p>
+                <div className="mt-5 flex flex-wrap gap-2">
                   {s.meta.map((m) => (
                     <span
                       key={m}
-                      className="glass-dark rounded-full px-4 py-1.5 text-xs font-medium text-white/85"
+                      className="rounded-full border border-blue-200/90 bg-blue-50/80 px-4 py-1.5 text-xs font-semibold text-slate-800"
                     >
                       {m}
                     </span>
@@ -287,23 +293,23 @@ function DesktopProcessPin() {
         <div className="proc-stage relative flex items-center justify-center">
           <div className="relative aspect-square w-[min(34vw,62svh)]">
             <svg viewBox="0 0 200 200" className="proc-ring absolute -inset-[9%] h-[118%] w-[118%]" aria-hidden="true">
-              <circle cx="100" cy="100" r="96" fill="none" stroke="var(--accent)" strokeOpacity="0.55" strokeWidth="0.6" strokeDasharray="1 5" />
-              <circle cx="100" cy="4" r="2.4" fill="var(--accent)" />
+              <circle cx="100" cy="100" r="96" fill="none" stroke="var(--accent)" strokeOpacity="0.6" strokeWidth="0.9" strokeDasharray="1.5 5" />
+              <circle cx="100" cy="4" r="2.8" fill="var(--accent)" />
             </svg>
             <div
-              className="absolute inset-0 rounded-full p-[4.5%] shadow-[0_40px_90px_-30px_rgba(0,0,0,0.8)]"
+              className="absolute inset-0 rounded-full p-[4.5%] shadow-[0_32px_70px_-22px_rgba(15,23,42,0.34)] ring-1 ring-slate-300/80"
               style={{
                 background:
-                  'conic-gradient(from 210deg, #e6ebf2, #7d889b, #f4f7fb, #8d99ad, #dfe5ee, #6f7b8f, #e6ebf2)',
+                  'conic-gradient(from 210deg, #f8fafc, #94a3b8, #ffffff, #cbd5e1, #f1f5f9, #94a3b8, #f8fafc)',
               }}
             >
-              <div className="relative h-full w-full overflow-hidden rounded-full bg-ink">
+              <div className="relative h-full w-full overflow-hidden rounded-full bg-slate-900">
                 {PROCESS_STEPS.map((s) => (
                   <div key={s.no} className="proc-img absolute inset-0">
                     <img src={img(s.image, 900)} alt={s.title} loading="lazy" className="h-full w-full object-cover" />
                   </div>
                 ))}
-                <div className="absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-ink/50" />
+                <div className="absolute inset-0 bg-gradient-to-br from-transparent via-transparent to-slate-950/45" />
 
                 <div className="proc-fx proc-fx-0 absolute inset-0">
                   <div
@@ -368,23 +374,23 @@ function DesktopProcessPin() {
 
         <div className="relative col-span-2">
           <div className="relative mx-3 h-16">
-            <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-white/15" />
+            <div className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-slate-300/90" />
             <div
-              className="proc-progress absolute inset-x-0 top-1/2 h-[2px] origin-left -translate-y-1/2"
+              className="proc-progress absolute inset-x-0 top-1/2 h-[3px] origin-left -translate-y-1/2 rounded-full"
               style={{ background: 'var(--accent)', transform: 'scaleX(0)' }}
             />
             {PROCESS_STEPS.map((s, i) => (
               <div key={s.no} className="absolute top-1/2" style={{ left: `${(i / (n - 1)) * 100}%` }}>
                 <span
-                  className="proc-node absolute left-0 top-0 block size-3.5 rounded-full border-2 border-white/40 bg-ink"
+                  className="proc-node absolute left-0 top-0 block size-4 rounded-full border-2 border-slate-400 bg-white shadow-xs"
                   style={{
-                    marginLeft: -7,
-                    marginTop: -7,
+                    marginLeft: -8,
+                    marginTop: -8,
                     ...(i === 0 ? { backgroundColor: s.accent, borderColor: s.accent } : {}),
                   }}
                 />
                 <span
-                  className={`absolute top-4 whitespace-nowrap text-xs font-medium text-white/60 ${
+                  className={`absolute top-4 whitespace-nowrap text-xs font-semibold text-slate-700 ${
                     i === 0 ? 'left-0' : i === n - 1 ? 'right-0' : '-translate-x-1/2'
                   }`}
                 >
@@ -393,7 +399,10 @@ function DesktopProcessPin() {
               </div>
             ))}
             <div className="proc-shirt pointer-events-none absolute inset-x-0 top-0">
-              <ShirtIcon className="absolute -top-3 left-0 size-8 -translate-x-1/2 text-white drop-shadow-[0_6px_14px_rgba(0,0,0,0.5)]" />
+              <ShirtIcon
+                className="absolute -top-3.5 left-0 size-8 -translate-x-1/2 drop-shadow-[0_6px_12px_rgba(37,99,235,0.28)]"
+                style={{ color: 'var(--accent)' }}
+              />
             </div>
           </div>
         </div>

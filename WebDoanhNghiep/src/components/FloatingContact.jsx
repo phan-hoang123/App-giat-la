@@ -35,13 +35,13 @@ export default function FloatingContact() {
             style={{ bottom: 'max(0.65rem, env(safe-area-inset-bottom))' }}
             className="fixed inset-x-3 z-[60] sm:hidden"
           >
-            <div className="flex items-center gap-1.5 rounded-full border border-white/20 bg-ink/92 p-1.5 text-white shadow-[0_18px_40px_-10px_rgba(11,19,43,0.75)] backdrop-blur-xl">
+            <div className="flex items-center gap-1.5 rounded-full border border-blue-200 bg-white/95 p-1.5 text-ink shadow-[0_18px_40px_-10px_rgba(15,23,42,0.22)] backdrop-blur-xl">
               <a
                 href={`tel:${brand.hotlineRaw}`}
                 aria-label={`Gọi ${brand.hotline}`}
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/10 px-3 text-xs font-bold text-white active:bg-white/20"
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-ink active:bg-slate-100"
               >
-                <PhoneIcon className="size-3.5 text-ice" />
+                <PhoneIcon className="size-3.5 text-cobalt" />
                 Gọi điện
               </a>
               <a

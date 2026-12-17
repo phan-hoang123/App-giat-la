@@ -3,10 +3,26 @@ import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import { isFinePointer } from '../hooks/useMedia';
 
 const VARIANTS = {
-  primary: { base: 'bg-cobalt text-white shadow-[0_18px_40px_-14px_rgba(37,99,235,0.75)]', fill: 'bg-ink', hoverText: 'group-hover:text-white' },
-  light: { base: 'bg-white text-ink shadow-[0_18px_40px_-18px_rgba(0,0,0,0.5)]', fill: 'bg-cobalt', hoverText: 'group-hover:text-white' },
-  ghost: { base: 'border border-ink/15 text-ink bg-white/40 backdrop-blur', fill: 'bg-ink', hoverText: 'group-hover:text-cream' },
-  'ghost-light': { base: 'border border-white/25 text-white bg-white/5 backdrop-blur', fill: 'bg-white', hoverText: 'group-hover:text-ink' },
+  primary: {
+    base: 'bg-cobalt text-white shadow-[0_16px_34px_-14px_rgba(37,99,235,0.65)]',
+    fill: 'bg-ink',
+    hoverText: 'group-enabled:group-hover:text-white',
+  },
+  light: {
+    base: 'border border-blue-200 bg-white text-ink shadow-[0_14px_32px_-16px_rgba(15,23,42,0.18)]',
+    fill: 'bg-cobalt',
+    hoverText: 'group-enabled:group-hover:text-white',
+  },
+  ghost: {
+    base: 'border border-slate-300 bg-white/90 text-ink shadow-xs backdrop-blur',
+    fill: 'bg-ink',
+    hoverText: 'group-enabled:group-hover:text-cream',
+  },
+  'ghost-light': {
+    base: 'border border-white/30 text-white bg-white/10 backdrop-blur',
+    fill: 'bg-white',
+    hoverText: 'group-enabled:group-hover:text-ink',
+  },
 };
 const SIZES = {
   sm: 'h-10 px-5 text-[13px]',
@@ -71,14 +87,14 @@ const MagneticButton = forwardRef(function MagneticButton(
         else if (forwarded) forwarded.current = node;
       }}
       style={{ x: sx, y: sy }}
-      whileTap={{ scale: 0.96 }}
-      className={`group relative inline-flex select-none items-center justify-center overflow-hidden rounded-full font-semibold tracking-tight transition-colors duration-500 ${v.base} ${SIZES[size]} ${className}`}
+      whileTap={props.disabled ? undefined : { scale: 0.96 }}
+      className={`group relative inline-flex select-none items-center justify-center overflow-hidden rounded-full font-semibold tracking-tight transition-colors duration-500 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none ${v.base} ${SIZES[size]} ${className}`}
       {...(as === 'button' && !props.type ? { type: 'button' } : {})}
       {...props}
     >
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute left-1/2 top-full aspect-square w-[160%] -translate-x-1/2 rounded-full transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-[62%] ${v.fill}`}
+        className={`pointer-events-none absolute left-1/2 top-full aspect-square w-[160%] -translate-x-1/2 rounded-full transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-enabled:group-hover:-translate-y-[62%] ${v.fill}`}
       />
       <motion.span style={{ x: ix, y: iy }} className={`relative z-10 inline-flex items-center gap-2.5 transition-colors duration-500 ${v.hoverText}`}>
         {children}

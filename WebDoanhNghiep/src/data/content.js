@@ -47,7 +47,7 @@ export const MARQUEE_ITEMS = [
   'Đóng túi sạch chuẩn tiệm Tươi Duynh',
 ];
 
-// Danh sách bảng giá chuẩn khớp 100% với bảng `prices` trong MySQL của Admin
+// Danh sách bảng giá dự phòng khớp chính xác 100% với bảng `prices` thực tế trong MySQL
 export const DEFAULT_MYSQL_PRICES = [
   { id: 2, name: 'Chăn to', price: 35000 },
   { id: 3, name: 'Chăn nhỏ', price: 15000 },
@@ -57,8 +57,8 @@ export const DEFAULT_MYSQL_PRICES = [
   { id: 6, name: 'Đệm 3 mảnh (5 phân)', price: 105000 },
   { id: 7, name: 'Đệm 3 mảnh (7 phân)', price: 135000 },
   { id: 4, name: 'Đệm to 3 mảnh (9 phân)', price: 155000 },
-  { id: 1, name: 'Đệm trải giường dày', price: 35000 },
-  { id: 9, name: 'Đệm trải giường mỏng', price: 20000 },
+  { id: 1, name: 'Đệm trải dường', price: 35000 },
+  { id: 9, name: 'Đệm trải giường', price: 20000 },
   { id: 12, name: 'Đệm ghế mỏng', price: 20000 },
   { id: 11, name: 'Màn Gối Ga Bọc đệm', price: 20000 },
   { id: 13, name: 'Mành rèm', price: 55000 },
@@ -68,35 +68,36 @@ export const DEFAULT_MYSQL_PRICES = [
 ];
 
 /**
- * Tự động phân loại danh sách sản phẩm từ MySQL `prices` thành 4 nhóm hiển thị đẹp trên Bảng giá Web
+ * Tự động phân loại danh sách sản phẩm từ MySQL `prices` thành 4 nhóm hiển thị đồng nhất trên mọi thiết bị
  */
 export function buildPriceGroupsFromList(rawList = DEFAULT_MYSQL_PRICES) {
   const source = Array.isArray(rawList) && rawList.length > 0 ? rawList : DEFAULT_MYSQL_PRICES;
 
-  // Khử trùng lặp tên món (VD trong SQL dump cũ có 2 dòng 'Đệm trải dường')
+  // Khử trùng lặp tên món + đơn giá (VD trong SQL có 2 dòng 'Đệm trải dường' 35000)
   const dedupMap = new Map();
   source.forEach((row, idx) => {
-    const cleanName = String(row.name || '')
-      .replace(/Đệm trải dường/gi, 'Đệm trải giường dày')
-      .trim();
+    const rawName = String(row.name || '').trim();
     const numPrice = parseInt(String(row.price || '0').replace(/\D/g, ''), 10) || 0;
-    if (!cleanName || numPrice <= 0) return;
+    if (!rawName || numPrice <= 0) return;
+
+    const cleanName = rawName.replace(/^Đệm trải dường$/i, 'Đệm trải giường dày');
     const key = `${cleanName.toLowerCase()}_${numPrice}`;
     if (!dedupMap.has(key)) {
       dedupMap.set(key, {
-        id: `item-${row.id ?? idx}-${cleanName.toLowerCase().replace(/\s+/g, '-')}`,
-        dbName: String(row.name || cleanName).trim(),
+        id: `item-${cleanName.toLowerCase().replace(/[^a-z0-9\u00C0-\u1EF9]+/gi, '-')}-${numPrice}`,
+        dbName: rawName,
         name: cleanName,
         price: numPrice,
+        orderIndex: idx,
       });
     }
   });
 
   const groups = {
-    blankets: { id: 'blankets', label: 'Chăn các loại', serviceId: 'chan-cac-loai', items: [] },
-    mattress: { id: 'mattress', label: 'Đệm & Topper', serviceId: 'dem-bong-ep', items: [] },
-    curtains: { id: 'curtains', label: 'Rèm, Thảm & Ga gối', serviceId: 'rem-tham-ga-goi', items: [] },
-    clothes: { id: 'clothes', label: 'Quần áo & Đồ lô', serviceId: 'quan-ao-su-kien', items: [] },
+    blankets: { id: 'blankets', label: 'Chăn các loại', shortLabel: 'Chăn các loại', serviceId: 'chan-cac-loai', items: [] },
+    mattress: { id: 'mattress', label: 'Đệm & Topper', shortLabel: 'Đệm & Topper', serviceId: 'dem-bong-ep', items: [] },
+    curtains: { id: 'curtains', label: 'Rèm, Thảm & Ga gối', shortLabel: 'Rèm · Thảm · Ga', serviceId: 'rem-tham-ga-goi', items: [] },
+    clothes: { id: 'clothes', label: 'Quần áo & Đồ lô', shortLabel: 'Quần áo · Đồ lô', serviceId: 'quan-ao-su-kien', items: [] },
   };
 
   Array.from(dedupMap.values()).forEach((it) => {
@@ -126,7 +127,7 @@ export function buildPriceGroupsFromList(rawList = DEFAULT_MYSQL_PRICES) {
     ) {
       groups.curtains.items.push({
         ...it,
-        unit: lower.includes('thảm') ? 'tấm' : 'bộ',
+        unit: lower.includes('thảm') ? 'tấm' : lower.includes('rèm') ? 'bộ' : 'bộ',
         max: 20,
       });
     } else {
@@ -134,7 +135,7 @@ export function buildPriceGroupsFromList(rawList = DEFAULT_MYSQL_PRICES) {
         ...it,
         unit: isKg ? 'kg' : isBao ? 'bao' : 'món',
         max: isKg ? 40 : 15,
-        kind: isKg ? 'range' : undefined,
+        isKg,
         step: 1,
       });
     }
@@ -218,8 +219,8 @@ export const PROCESS_STEPS = [
     title: 'Tiếp nhận & Phân loại',
     desc: 'Chăn, đệm, rèm và quần áo được kiểm tra kỹ, ghi mã phiếu riêng theo tên & SĐT khách hàng, tách riêng đồ màu và đồ trắng.',
     image: '1567113463300-102a7eb3cb26',
-    bg: '#0B132B',
-    accent: '#8EA2FF',
+    bg: '#EAF2FF',
+    accent: '#1D4ED8',
     meta: ['Gắn mã đơn riêng', 'Tách màu & chất liệu'],
   },
   {
@@ -227,8 +228,8 @@ export const PROCESS_STEPS = [
     title: 'Giặt sạch sâu lồng lớn',
     desc: 'Hệ thống máy giặt công nghiệp lồng lớn đánh bay vết bẩn sâu trong ruột chăn bông, đệm 3 mảnh và thảm dày mà không làm xô bông.',
     image: '1610557892470-55d9e80c0bce',
-    bg: '#0D2668',
-    accent: '#7FB3FF',
+    bg: '#E0F2FE',
+    accent: '#0369A1',
     meta: ['Máy công nghiệp', 'Sạch sâu lõi bông'],
   },
   {
@@ -236,8 +237,8 @@ export const PROCESS_STEPS = [
     title: 'Sấy khô & Lưu hương',
     desc: 'Sấy khô kiệt ẩm bất chấp trời nồm mưa phùn, kết hợp nước xả vải cao cấp giúp chăn đệm tơi phồng, thơm dễ chịu suốt nhiều tuần.',
     image: '1489274495757-95c7c837b101',
-    bg: '#2A2145',
-    accent: '#CDB0FF',
+    bg: '#EEF2FF',
+    accent: '#4338CA',
     meta: ['Khô kiệt 100%', 'Mềm phồng thơm lâu'],
   },
   {
@@ -245,8 +246,8 @@ export const PROCESS_STEPS = [
     title: 'Đóng túi & Giao tận nhà',
     desc: 'Gấp gọn gàng, bọc túi bóng kín chống bụi ẩm và giao trả tận nhà hoặc điểm đại lý đúng khung giờ khách đã hẹn.',
     image: '1604176354204-9268737828e4',
-    bg: '#0E3B3A',
-    accent: '#7EE6C6',
+    bg: '#E6F9F0',
+    accent: '#047857',
     meta: ['Đóng túi sạch kín', 'Giao nhận tận nơi'],
   },
 ];

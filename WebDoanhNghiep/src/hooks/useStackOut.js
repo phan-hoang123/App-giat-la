@@ -5,7 +5,7 @@ import { gsap } from '../lib/gsap';
  * Sticky Overlapping: chỉ kích hoạt ghim đè lớp trên màn hình lớn (>= 1024px).
  * Trên điện thoại, tắt pin chồng lớp để cuộn cảm ứng mượt 60fps và không bị nhảy thanh địa chỉ trình duyệt.
  */
-export function useStackOut(sectionRef, innerRef, { scale = 0.92, opacity = 0.35, radius = 48 } = {}) {
+export function useStackOut(sectionRef, innerRef, { scale = 0.96, opacity = 0.9, radius = 40 } = {}) {
   useEffect(() => {
     const sectionEl = sectionRef.current;
     const innerEl = innerRef.current;

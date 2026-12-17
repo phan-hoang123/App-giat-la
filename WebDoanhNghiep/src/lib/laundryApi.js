@@ -6,11 +6,14 @@
 import { BRAND, DEFAULT_MYSQL_PRICES } from '../data/content';
 
 const LOCAL_BOOKINGS_KEY = 'aura-bookings';
+const MY_DEVICE_BOOKINGS_KEY = 'tuoiduynh-my-device-bookings';
 const CATALOG_PRICES_KEY = 'tuoiduynh-catalog-prices';
 const BRAND_CONFIG_KEY = 'tuoiduynh-brand-config';
 const SYNC_CHANNEL = 'aura-laundry-sync';
 const LOCAL_BOOKING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MY_DEVICE_BOOKING_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_LOCAL_BOOKINGS = 25;
+const MAX_MY_DEVICE_BOOKINGS = 10;
 
 export const MAX_MONEY_AMOUNT = 50_000_000;
 
@@ -218,6 +221,92 @@ export function clearLocalWebBookings() {
   }
 }
 
+/**
+ * Lưu & đọc lịch hẹn đặt từ CHÍNH THIẾT BỊ NÀY (cô lập 100% theo trình duyệt của từng khách,
+ * tuyệt đối không lấy đơn hàng của thiết bị hay khách hàng khác).
+ */
+export function getMyDeviceBookings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MY_DEVICE_BOOKINGS_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const now = Date.now();
+    return raw.filter((item) => {
+      if (!item || typeof item !== 'object' || !item.code) return false;
+      const createdMs = item.createdAt ? new Date(item.createdAt).getTime() : now;
+      return Number.isNaN(createdMs) || now - createdMs <= MY_DEVICE_BOOKING_TTL_MS;
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function saveMyDeviceBooking(entry) {
+  if (!entry || !entry.code) return;
+  try {
+    const current = getMyDeviceBookings().filter(
+      (b) => String(b.code).toUpperCase() !== String(entry.code).toUpperCase()
+    );
+    const compact = {
+      code: entry.code,
+      items: sanitizePublicItems(entry.items || buildWebBookingItemsText(entry)),
+      estimate: Number(entry.estimate) || 0,
+      status: entry.status || 'WEB_BOOKING',
+      createdAt: entry.createdAt || new Date().toISOString(),
+    };
+    const next = [compact, ...current].slice(0, MAX_MY_DEVICE_BOOKINGS);
+    localStorage.setItem(MY_DEVICE_BOOKINGS_KEY, JSON.stringify(next));
+    broadcastSyncEvent('tuoiduynh-device-booking-updated', 'DEVICE_BOOKING_UPDATED');
+  } catch {
+    // Bỏ qua lỗi storage
+  }
+}
+
+export async function fetchMyDeviceLatestOrder() {
+  const myList = getMyDeviceBookings();
+  if (myList.length === 0) return null;
+  const latest = myList[0];
+  try {
+    const { base } = await resolveApiBase();
+    const res = await fetch(
+      `${base}/api/public/bookings/track?q=${encodeURIComponent(latest.code)}`,
+      { cache: 'no-store' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const matched =
+          data.find(
+            (o) => String(o.order_code || '').toUpperCase() === String(latest.code).toUpperCase()
+          ) || data[0];
+        const status = String(matched.status || latest.status || 'WEB_BOOKING').toUpperCase();
+        return {
+          code: matched.order_code || latest.code,
+          items: sanitizePublicItems(matched.items || latest.items),
+          estimate: Number(matched.total_amount ?? latest.estimate) || 0,
+          status,
+          createdAt: matched.created_at || latest.createdAt,
+        };
+      }
+    }
+  } catch {
+    // Giữ bản lưu trên thiết bị khi mất mạng
+  }
+  return latest;
+}
+
+export function subscribeMyDeviceBooking(callback) {
+  const onCustom = () => callback();
+  const onStorage = (e) => {
+    if (e.key === MY_DEVICE_BOOKINGS_KEY) callback();
+  };
+  window.addEventListener('tuoiduynh-device-booking-updated', onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener('tuoiduynh-device-booking-updated', onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 export function subscribeBookingSync(callback) {
   const onCustom = () => callback();
   const onStorage = (e) => {
@@ -320,7 +409,7 @@ export function saveSyncedPriceList(prices) {
 export async function fetchLivePublicPrices() {
   try {
     const { base } = await resolveApiBase();
-    const res = await fetch(`${base}/api/public/prices`);
+    const res = await fetch(`${base}/api/public/prices`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -332,6 +421,26 @@ export async function fetchLivePublicPrices() {
     // Dùng bản đồng bộ cục bộ hoặc bảng giá mặc định khi mất mạng
   }
   return getSyncedPriceList();
+}
+
+export async function fetchLivePublicSummary() {
+  try {
+    const { base } = await resolveApiBase();
+    const res = await fetch(`${base}/api/public/summary`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && typeof data === 'object') {
+        return {
+          totalOrders: Math.max(0, parseInt(data.totalOrders, 10) || 0),
+          completedOrders: Math.max(0, parseInt(data.completedOrders, 10) || 0),
+          totalServices: Math.max(0, parseInt(data.totalServices, 10) || 0),
+        };
+      }
+    }
+  } catch {
+    // Máy chủ chưa bật endpoint summary -> dùng số liệu thực từ bảng giá đã tải
+  }
+  return null;
 }
 
 export function subscribeCatalogSync(callback) {
@@ -485,6 +594,8 @@ export async function submitWebBooking({
     status: serverRecord?.status || 'WEB_BOOKING',
     createdAt: serverRecord?.created_at || new Date().toISOString(),
   };
+
+  saveMyDeviceBooking(bookingEntry);
 
   if (!isSynced) {
     const all = getLocalWebBookings();

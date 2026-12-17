@@ -6,9 +6,12 @@ import OrderTrackerModal from '../components/OrderTrackerModal';
 import { SERVICES, buildPriceGroupsFromList, formatVND } from '../data/content';
 import {
   fetchLivePublicPrices,
+  fetchLivePublicSummary,
+  fetchMyDeviceLatestOrder,
   getSyncedBrandConfig,
   getSyncedPriceList,
   subscribeCatalogSync,
+  subscribeMyDeviceBooking,
 } from '../lib/laundryApi';
 
 const AppContext = createContext(null);
@@ -21,21 +24,42 @@ export function AppProvider({ children, onOpenAdmin }) {
   const [navigating, setNavigating] = useState(false);
   const [brand, setBrand] = useState(() => getSyncedBrandConfig());
   const [priceList, setPriceList] = useState(() => getSyncedPriceList());
+  const [publicSummary, setPublicSummary] = useState(null);
+  const [myDeviceOrder, setMyDeviceOrder] = useState(null);
+  const [calcSelection, setCalcSelection] = useState({ lines: [], total: 0 });
   const veilRef = useRef(null);
   const busy = useRef(false);
 
-  // Đồng bộ thương hiệu & bảng giá sản phẩm từ Admin / MySQL theo thời gian thực
+  const refreshDeviceOrder = useCallback(async () => {
+    const latest = await fetchMyDeviceLatestOrder();
+    setMyDeviceOrder(latest);
+    return latest;
+  }, []);
+
+  // Đồng bộ thương hiệu, bảng giá, thống kê hệ thống & đơn hàng riêng của thiết bị này
   useEffect(() => {
     fetchLivePublicPrices().then((livePrices) => {
       if (Array.isArray(livePrices) && livePrices.length > 0) {
         setPriceList(livePrices);
       }
     });
-    return subscribeCatalogSync(() => {
+    fetchLivePublicSummary().then((summary) => {
+      if (summary) setPublicSummary(summary);
+    });
+    refreshDeviceOrder();
+
+    const unsubCatalog = subscribeCatalogSync(() => {
       setBrand(getSyncedBrandConfig());
       setPriceList(getSyncedPriceList());
     });
-  }, []);
+    const unsubDevice = subscribeMyDeviceBooking(() => {
+      refreshDeviceOrder();
+    });
+    return () => {
+      unsubCatalog();
+      unsubDevice();
+    };
+  }, [refreshDeviceOrder]);
 
   useEffect(() => {
     if (typeof document !== 'undefined' && brand?.fullName) {
@@ -60,10 +84,15 @@ export function AppProvider({ children, onOpenAdmin }) {
       const dynamicTags = grp.items
         .slice(0, 3)
         .map((it) => `${it.name} ${Math.round(it.price / 1000)}k`);
+      const livePriceLine = `Bảng giá hiện hành: ${grp.items
+        .map((it) => `${it.name} (${formatVND(it.price)}/${it.unit})`)
+        .join(' · ')}`;
+      const dynamicDetails = [livePriceLine, ...(svc.details || []).slice(1)];
       return {
         ...svc,
         price: dynamicPrice,
         tags: dynamicTags.length > 0 ? dynamicTags : svc.tags,
+        details: dynamicDetails,
       };
     });
   }, [priceGroups]);
@@ -229,6 +258,11 @@ export function AppProvider({ children, onOpenAdmin }) {
       priceList,
       priceGroups,
       servicesCatalog,
+      publicSummary,
+      myDeviceOrder,
+      refreshDeviceOrder,
+      calcSelection,
+      setCalcSelection,
       scrollTo,
       openBooking,
       closeBooking,
@@ -245,6 +279,10 @@ export function AppProvider({ children, onOpenAdmin }) {
       priceList,
       priceGroups,
       servicesCatalog,
+      publicSummary,
+      myDeviceOrder,
+      refreshDeviceOrder,
+      calcSelection,
       scrollTo,
       openBooking,
       closeBooking,

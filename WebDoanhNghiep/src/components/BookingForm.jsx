@@ -12,7 +12,7 @@ const PHONE_RE = /^(0|\+84)(3|5|7|8|9)\d{8}$/;
 
 function Label({ children, htmlFor }) {
   return (
-    <label htmlFor={htmlFor} className="mb-2 block text-[13px] font-medium text-white/70">
+    <label htmlFor={htmlFor} className="mb-2 block text-[13px] font-semibold text-slate-700">
       {children}
     </label>
   );
@@ -21,7 +21,7 @@ function Err({ msg }) {
   return (
     <AnimatePresence>
       {msg && (
-        <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-1.5 text-xs text-[#FCA5A5]" role="alert">
+        <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-1.5 text-xs font-medium text-rose-600" role="alert">
           {msg}
         </motion.p>
       )}
@@ -129,12 +129,12 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
           className="grid gap-5"
         >
           {preset?.estimate > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ice/25 bg-cobalt/15 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/90 px-4 py-3 text-sm">
               <div>
-                <span className="block text-xs text-white/60">Món đã chọn từ bảng giá</span>
-                <span className="font-semibold text-white">{preset.itemsSummary || 'Gói ước tính'}</span>
+                <span className="block text-xs font-medium text-slate-600">Món đã chọn từ bảng giá</span>
+                <span className="font-bold text-ink">{preset.itemsSummary || 'Gói ước tính'}</span>
               </div>
-              <span className="text-display text-lg text-ice">{formatVND(preset.estimate)}</span>
+              <span className="text-display text-lg text-cobalt">{formatVND(preset.estimate)}</span>
             </div>
           )}
 
@@ -175,7 +175,7 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
           </div>
 
           <div>
-            <span className="mb-2 block text-[13px] font-medium text-white/70">Dịch vụ cần dùng</span>
+            <span className="mb-2 block text-[13px] font-semibold text-slate-700">Dịch vụ cần dùng</span>
             <div className="grid gap-2 sm:flex sm:flex-wrap">
               {serviceOptions.map((s) => {
                 const on = form.services.includes(s.id);
@@ -187,10 +187,12 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
                     onClick={() => toggleService(s.id)}
                     aria-pressed={on}
                     className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left text-[13px] font-semibold transition-colors sm:rounded-full sm:px-4 ${
-                      on ? 'border-cobalt bg-cobalt text-white' : 'border-white/15 bg-white/5 text-white/75 hover:border-white/35'
+                      on
+                        ? 'border-cobalt bg-cobalt text-white shadow-sm'
+                        : 'border-slate-300 bg-slate-50/85 text-slate-700 hover:border-cobalt/50 hover:bg-blue-50/50 hover:text-cobalt'
                     }`}
                   >
-                    <span className={`grid size-4 place-items-center rounded-full border ${on ? 'border-white bg-white text-cobalt' : 'border-white/30'}`}>
+                    <span className={`grid size-4 shrink-0 place-items-center rounded-full border ${on ? 'border-white bg-white text-cobalt' : 'border-slate-400 bg-white'}`}>
                       {on && (
                         <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3.5">
                           <path d="m5 12 5 5 9-10" strokeLinecap="round" strokeLinejoin="round" />
@@ -222,7 +224,7 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
               <Err msg={errors.date} />
             </div>
             <div>
-              <span className="mb-2 block text-[13px] font-medium text-white/70">Khung giờ</span>
+              <span className="mb-2 block text-[13px] font-semibold text-slate-700">Khung giờ</span>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 {TIME_SLOTS.map((s) => {
                   const dis = slotDisabled(s);
@@ -233,8 +235,10 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
                       disabled={dis}
                       onClick={() => set('slot', s)}
                       className={`min-h-10 rounded-xl border px-3 py-2.5 text-xs font-semibold tabular-nums transition ${
-                        form.slot === s ? 'border-ice bg-ice text-ink' : 'border-white/15 text-white/75 hover:border-white/35'
-                      } disabled:cursor-not-allowed disabled:opacity-25 disabled:hover:border-white/15`}
+                        form.slot === s
+                          ? 'border-cobalt bg-cobalt text-white shadow-sm'
+                          : 'border-slate-300 bg-slate-50/85 text-slate-700 hover:border-cobalt/50 hover:text-cobalt'
+                      } disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-slate-300 disabled:hover:text-slate-700`}
                     >
                       {s}
                     </button>
@@ -287,16 +291,19 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
           </div>
 
           {submitErr && (
-            <p className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2 text-xs font-medium text-[#FCA5A5]" role="alert">
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700" role="alert">
               {submitErr}
             </p>
           )}
 
           <div className="flex flex-col items-stretch gap-4 pt-1 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-white/45">
-              Hoặc gọi / Zalo <a href={`tel:${brand.hotlineRaw}`} className="font-semibold text-ice underline-offset-4 hover:underline">{brand.hotline}</a>
+            <p className="text-xs text-slate-500">
+              Hoặc gọi / Zalo{' '}
+              <a href={`tel:${brand.hotlineRaw}`} className="font-bold text-cobalt underline-offset-4 hover:underline">
+                {brand.hotline}
+              </a>
             </p>
-            <MagneticButton ref={btnRef} type="submit" size="lg" variant="light" strength={0.25} disabled={status === 'loading'}>
+            <MagneticButton ref={btnRef} type="submit" size="lg" variant="primary" strength={0.25} disabled={status === 'loading'}>
               {status === 'loading' ? (
                 <>
                   <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> Đang gửi…
@@ -316,7 +323,7 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="flex flex-col items-center py-6 text-center"
+          className="flex flex-col items-center py-6 text-center text-ink"
           role="status"
         >
           <motion.div
@@ -336,24 +343,24 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
               />
             </svg>
           </motion.div>
-          <h3 className="text-display mt-7 text-3xl sm:text-4xl">Đặt lịch thành công!</h3>
-          <p className="mt-3 max-w-sm text-white/65">
+          <h3 className="text-display mt-7 text-3xl text-ink sm:text-4xl">Đặt lịch thành công!</h3>
+          <p className="mt-3 max-w-sm text-slate-600">
             Cảm ơn {form.name.split(' ').slice(-1)[0]}. Tiệm {brand.name} sẽ liên hệ xác nhận lịch thu gom sớm nhất.
           </p>
-          <div className="glass-dark mt-7 w-full max-w-sm rounded-3xl p-5 text-left text-sm">
-            <div className="flex justify-between border-b border-white/10 pb-3">
-              <span className="text-white/55">Mã lịch hẹn</span>
-              <span className="text-display tracking-wider text-ice">{code}</span>
+          <div className="mt-7 w-full max-w-sm rounded-3xl border border-blue-200 bg-blue-50/70 p-5 text-left text-sm text-ink">
+            <div className="flex justify-between border-b border-blue-200/70 pb-3">
+              <span className="text-slate-500">Mã lịch hẹn</span>
+              <span className="text-display tracking-wider text-cobalt">{code}</span>
             </div>
             <div className="flex justify-between py-3">
-              <span className="text-white/55">Thời gian lấy</span>
-              <span className="font-semibold">
+              <span className="text-slate-500">Thời gian lấy</span>
+              <span className="font-semibold text-ink">
                 {form.slot} · {fmtDate(form.date)}
               </span>
             </div>
-            <div className="flex justify-between gap-6 border-t border-white/10 pt-3">
-              <span className="shrink-0 text-white/55">Địa chỉ</span>
-              <span className="text-right font-semibold">
+            <div className="flex justify-between gap-6 border-t border-blue-200/70 pt-3">
+              <span className="shrink-0 text-slate-500">Địa chỉ</span>
+              <span className="text-right font-semibold text-ink">
                 {form.address}, {form.district}
               </span>
             </div>
@@ -363,12 +370,12 @@ export default function BookingForm({ preset, idPrefix = 'bk' }) {
               <button
                 type="button"
                 onClick={() => openTracker(code)}
-                className="rounded-full border border-ice/40 bg-white/10 px-5 py-2 text-xs font-semibold text-ice transition hover:bg-white/20"
+                className="rounded-full border border-cobalt/35 bg-blue-50 px-5 py-2 text-xs font-bold text-cobalt transition hover:bg-cobalt hover:text-white"
               >
                 Tra cứu tiến độ đơn #{code}
               </button>
             )}
-            <button type="button" onClick={reset} className="text-sm font-semibold text-ice underline-offset-4 hover:underline">
+            <button type="button" onClick={reset} className="text-sm font-semibold text-slate-600 underline-offset-4 hover:text-cobalt hover:underline">
               Đặt thêm một lịch khác
             </button>
           </div>

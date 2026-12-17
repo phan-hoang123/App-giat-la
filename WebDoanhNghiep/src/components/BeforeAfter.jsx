@@ -85,8 +85,12 @@ function CompareSlider({ item, brandName }) {
         </motion.div>
       </AnimatePresence>
 
-      <span className="glass-dark absolute left-4 top-4 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white">Trước</span>
-      <span className="glass absolute right-4 top-4 rounded-full px-3.5 py-1.5 text-xs font-semibold text-ink">Sau · {brandName}</span>
+      <span className="absolute left-4 top-4 rounded-full border border-white/30 bg-slate-900/75 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-md">
+        Trước
+      </span>
+      <span className="absolute right-4 top-4 rounded-full border border-blue-200 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-cobalt-2 shadow-md backdrop-blur-md">
+        Sau · {brandName}
+      </span>
 
       {/* Tay kéo */}
       <motion.div className="pointer-events-none absolute inset-y-0 w-0" style={{ left }}>
@@ -110,7 +114,7 @@ export default function BeforeAfter() {
   useStackOut(section, inner);
 
   return (
-    <section id="truoc-sau" ref={section} className="relative z-10 bg-ink">
+    <section id="truoc-sau" ref={section} className="scroll-mt-24 relative z-10 bg-cream-2">
       <div ref={inner} className="relative origin-top overflow-hidden bg-cream py-16 will-change-transform sm:py-32">
         <div className="container-x grid gap-10 lg:grid-cols-12 lg:gap-16">
           <div className="lg:col-span-6">
@@ -125,10 +129,10 @@ export default function BeforeAfter() {
                     role="tab"
                     aria-selected={tab === b.id}
                     onClick={() => setTab(b.id)}
-                    className={`relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors ${tab === b.id ? 'text-white' : 'text-ink/60 hover:text-ink'}`}
+                    className={`relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors ${tab === b.id ? 'text-white' : 'text-slate-600 hover:text-ink'}`}
                   >
                     {tab === b.id && (
-                      <motion.span layoutId="ba-pill" className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />
+                      <motion.span layoutId="ba-pill" className="absolute inset-0 rounded-full bg-cobalt shadow-xs" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />
                     )}
                     <span className="relative">{b.label}</span>
                   </button>
@@ -142,7 +146,7 @@ export default function BeforeAfter() {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                className="mt-4 text-sm text-ink/55"
+                className="mt-4 text-sm font-medium text-slate-600"
               >
                 {item.note}
               </motion.p>
@@ -159,11 +163,11 @@ export default function BeforeAfter() {
             >
               Sạch đến từng <span className="font-serif font-medium italic text-cobalt">sợi vải</span>, phẳng như mới.
             </motion.h2>
-            <p className="mt-5 max-w-lg text-ink/60">
+            <p className="mt-5 max-w-lg text-slate-600">
               Không chỉ là giặt sạch. Chúng tôi phục hồi độ trắng, độ mềm và form dáng nguyên bản – để bạn cảm nhận sự khác biệt ngay lần chạm đầu tiên.
             </p>
 
-            <ul className="mt-10 grid gap-px overflow-hidden rounded-[1.75rem] border border-ink/10 bg-ink/10 sm:grid-cols-2">
+            <ul className="mt-10 grid gap-px overflow-hidden rounded-[1.75rem] border border-blue-200/90 bg-blue-100/80 shadow-xs sm:grid-cols-2">
               {REASONS.map((r, i) => (
                 <motion.li
                   key={r.k}
@@ -171,23 +175,23 @@ export default function BeforeAfter() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: '-60px' }}
                   transition={{ duration: 0.8, delay: i * 0.08, ease: [0.16, 1, 0.3, 1] }}
-                  className="group relative bg-cream p-4 transition-colors duration-500 hover:bg-white sm:p-6"
+                  className="group relative bg-white p-4 transition-colors duration-500 hover:bg-blue-50/40 sm:p-6"
                 >
                   <span className="text-display text-sm text-cobalt">{r.k}</span>
                   <h3 className="text-display mt-3 text-xl text-ink">{r.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-ink/60">{r.desc}</p>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{r.desc}</p>
                   <span className="absolute bottom-0 left-0 h-0.5 w-full origin-left scale-x-0 bg-cobalt transition-transform duration-700 group-hover:scale-x-100" />
                 </motion.li>
               ))}
             </ul>
 
-            <div className="mt-8 flex items-center gap-5 rounded-[1.75rem] bg-ink p-4 pr-6 text-white">
-              <img src={img(IMAGES.water, 300)} alt="Giọt nước tinh khiết" loading="lazy" className="size-20 shrink-0 rounded-2xl object-cover" />
+            <div className="mt-8 flex items-center gap-5 rounded-[1.75rem] border border-blue-200/95 bg-gradient-to-r from-[#E6F0FF] via-[#F2F7FF] to-white p-4 pr-6 text-ink shadow-sm">
+              <img src={img(IMAGES.water, 300)} alt="Giọt nước tinh khiết" loading="lazy" className="size-20 shrink-0 rounded-2xl object-cover shadow-xs" />
               <div>
-                <p className="text-display text-2xl">
-                  99,9% <span className="text-base font-medium text-ice/80">vi khuẩn bị loại bỏ</span>
+                <p className="text-display text-2xl text-cobalt">
+                  99,9% <span className="text-base font-semibold text-ink">vi khuẩn & mạt bụi bị loại bỏ</span>
                 </p>
-                <p className="mt-1 text-sm text-white/55">Nước lọc RO 5 cấp · Hơi nước 90°C · UV-C</p>
+                <p className="mt-1 text-sm text-slate-600">Nước lọc sạch · Giặt khử khuẩn · Sấy nhiệt cao khô kiệt</p>
               </div>
             </div>
           </div>

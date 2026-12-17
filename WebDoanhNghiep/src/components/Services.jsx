@@ -8,12 +8,12 @@ import MagneticButton, { ArrowIcon } from './MagneticButton';
 
 const LAYOUT = [
   'lg:col-span-7',
-  'lg:col-span-5 lg:row-span-2',
-  'lg:col-span-4',
-  'lg:col-span-3',
+  'lg:col-span-5',
+  'lg:col-span-5',
+  'lg:col-span-7',
 ];
 
-function ServiceCard({ s, onOpen, tall }) {
+function ServiceCard({ s, onOpen }) {
   const ref = useRef(null);
   const fine = useFinePointer();
   const rx = useSpring(0, { stiffness: 140, damping: 16 });
@@ -48,32 +48,36 @@ function ServiceCard({ s, onOpen, tall }) {
       onClick={() => onOpen(s)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(s))}
       style={{ rotateX: rx, rotateY: ry, transformPerspective: 1100 }}
-      className="glow-card group relative h-full w-full overflow-hidden rounded-[2rem] bg-ink text-white outline-none focus-visible:ring-4 focus-visible:ring-cobalt/50"
+      className="glow-card group relative h-full w-full overflow-hidden rounded-[2rem] border border-blue-200/80 bg-slate-900 text-white shadow-[0_22px_50px_-24px_rgba(15,23,42,0.28)] outline-none focus-visible:ring-4 focus-visible:ring-cobalt/50"
     >
       <img
-        src={img(s.image, tall ? 1000 : 1200)}
+        src={img(s.image, 1200)}
         alt={s.title}
         loading="lazy"
         className="absolute inset-0 h-full w-full object-cover transition-transform duration-[1800ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/45 to-ink/5" />
+      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/88 via-slate-900/38 to-slate-900/10" />
       <div className="absolute inset-0 bg-cobalt/0 mix-blend-multiply transition-colors duration-700 group-hover:bg-cobalt/15" />
       <div className="glow-spot" />
       <div className="glow-border" />
 
       <div className="relative flex h-full flex-col justify-between p-5 sm:p-8">
         <div className="flex items-start justify-between gap-2">
-          <span className="text-display text-sm text-white/60">({s.index})</span>
-          <span className="glass-dark rounded-full px-3 py-1 text-[11px] font-semibold text-ice sm:px-3.5 sm:py-1.5 sm:text-xs">{s.price}</span>
+          <span className="rounded-full border border-white/25 bg-slate-900/55 px-3 py-1 text-display text-xs text-white backdrop-blur-md">
+            ({s.index})
+          </span>
+          <span className="rounded-full border border-white/90 bg-white/95 px-3.5 py-1.5 text-[11px] font-bold text-cobalt-2 shadow-md backdrop-blur-md sm:text-xs">
+            {s.price}
+          </span>
         </div>
 
         <div className="mt-8 sm:mt-0">
-          <h3 className={`text-display ${tall ? 'text-2xl sm:text-5xl' : 'text-2xl sm:text-4xl'} max-w-md`}>{s.title}</h3>
-          <p className="mt-2.5 max-w-md text-[13.5px] leading-relaxed text-white/75 sm:mt-3 sm:text-[15px]">{s.short}</p>
+          <h3 className="text-display max-w-lg text-2xl sm:text-3xl lg:text-[2.1rem]">{s.title}</h3>
+          <p className="mt-2.5 max-w-lg text-[13.5px] leading-relaxed text-white/85 sm:mt-3 sm:text-[15px]">{s.short}</p>
           <div className="mt-4 flex items-end justify-between gap-3 sm:mt-5 sm:gap-4">
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {s.tags.map((t) => (
-                <span key={t} className="rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] font-medium text-white/85 backdrop-blur">
+                <span key={t} className="rounded-full border border-white/25 bg-slate-900/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
                   {t}
                 </span>
               ))}
@@ -115,13 +119,13 @@ function ServiceModal({ service, onClose, onBook }) {
           aria-modal="true"
           aria-label={service.title}
         >
-          <div className="absolute inset-0 bg-ink/70 backdrop-blur-md" onClick={onClose} />
+          <div className="absolute inset-0 bg-slate-900/45 backdrop-blur-md" onClick={onClose} />
           <motion.div
             initial={{ y: 50, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="safe-bottom relative grid max-h-[90svh] w-full max-w-5xl overflow-y-auto rounded-t-[1.75rem] bg-cream sm:rounded-[2rem] md:grid-cols-2"
+            className="safe-bottom relative grid max-h-[90svh] w-full max-w-5xl overflow-y-auto rounded-t-[1.75rem] border border-blue-100 bg-white shadow-2xl sm:rounded-[2rem] md:grid-cols-2"
             data-lenis-prevent
           >
             <div className="relative h-44 overflow-hidden sm:h-60 md:h-auto md:min-h-[540px]">
@@ -203,16 +207,16 @@ export default function Services() {
   const close = useCallback(() => setActive(null), []);
 
   return (
-    <section id="dich-vu" ref={root} className="relative z-10 overflow-hidden bg-cream pb-16 pt-8 sm:pb-32 sm:pt-10">
+    <section id="dich-vu" ref={root} className="scroll-mt-24 relative z-10 overflow-hidden bg-cream pb-16 pt-8 sm:pb-32 sm:pt-10">
       <div className="container-x">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div>
             <span className="eyebrow text-cobalt">(01) — Dịch vụ nổi bật</span>
-            <p className="mt-4 max-w-md text-ink/60">
+            <p className="mt-4 max-w-md text-slate-600">
               Đầy đủ dịch vụ từ chăn đông cỡ lớn, đệm bông ép 3 mảnh, mành rèm thảm trải cho tới quần áo hằng ngày và lô chăn đại lý.
             </p>
           </div>
-          <span className="hidden text-sm text-ink/50 md:block">Di chuột để khám phá · Nhấn để xem chi tiết</span>
+          <span className="hidden text-sm font-medium text-slate-500 md:block">Di chuột để khám phá · Nhấn để xem chi tiết</span>
         </div>
       </div>
 
@@ -222,14 +226,14 @@ export default function Services() {
         </div>
         <div
           className="svc-kinetic-b text-display whitespace-nowrap text-[17vw] leading-[0.95] text-transparent lg:text-[13vw]"
-          style={{ WebkitTextStroke: '1.5px rgba(11,19,43,0.35)' }}
+          style={{ WebkitTextStroke: '1.6px rgba(37,99,235,0.34)' }}
         >
           chăn to · đệm 3 mảnh · mành rèm · thảm trải
         </div>
       </div>
 
       <div className="container-x">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:grid-rows-[400px_400px] lg:gap-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:grid-rows-[380px_380px] lg:gap-5">
           {servicesList.map((s, i) => (
             <motion.div
               key={s.id}
@@ -237,10 +241,10 @@ export default function Services() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-50px' }}
               transition={{ duration: 0.75, delay: (i % 2) * 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className={`min-h-[300px] sm:h-[380px] lg:h-auto ${LAYOUT[i]}`}
+              className={`min-h-[300px] sm:h-[360px] lg:h-auto ${LAYOUT[i]}`}
               style={{ perspective: 1100 }}
             >
-              <ServiceCard s={s} tall={i === 1} onOpen={setActive} />
+              <ServiceCard s={s} onOpen={setActive} />
             </motion.div>
           ))}
         </div>
