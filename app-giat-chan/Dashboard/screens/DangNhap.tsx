@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { SERVER_IP } from "../services/apiClient";
+import { SERVER_IP, setSecureToken } from "../services/apiClient";
 
 export default function DangNhap({ onAuthSuccess }: { onAuthSuccess: () => void }) {
   const [phone, setPhone] = useState("");
@@ -57,10 +57,10 @@ export default function DangNhap({ onAuthSuccess }: { onAuthSuccess: () => void 
 
       if (res.ok) {
         const user = data.user || data;
-        await AsyncStorage.setItem("user_name", user.name || "Sếp");
+        await AsyncStorage.setItem("user_name", user.name || "Nhân sự");
         await AsyncStorage.setItem("user_role", (user.role || "STAFF").toUpperCase());
         if (user.phone) await AsyncStorage.setItem("user_phone", String(user.phone));
-        if (data.token) await AsyncStorage.setItem("user_token", data.token);
+        if (data.token) await setSecureToken(data.token);
 
         await AsyncStorage.removeItem("saved_password");
         if (rememberMe) {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clearStoredSession, getSecureToken } from "../Dashboard/services/apiClient";
 
 // Sửa lại đường dẫn import cho khớp với cấu trúc thư mục của sếp
 import DangNhap from "../Dashboard/screens/DangNhap";
@@ -17,12 +18,12 @@ export default function Index() {
         await AsyncStorage.removeItem("saved_password");
         const [name, token] = await Promise.all([
           AsyncStorage.getItem("user_name"),
-          AsyncStorage.getItem("user_token"),
+          getSecureToken(),
         ]);
         if (name && token) {
           setIsAuthenticated(true);
         } else {
-          await AsyncStorage.multiRemove(["user_token", "user_name", "user_role"]);
+          await clearStoredSession();
         }
       } catch (error) {
         console.log("Lỗi đọc bộ nhớ:", error);

@@ -1,7 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getSecureToken } from "./services/apiClient";
 
 export async function authFetch(url: string, options: RequestInit = {}) {
-  const token = await AsyncStorage.getItem("user_token");
+  const token = await getSecureToken();
   const headers: Record<string, string> = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
     ...((options.headers as Record<string, string>) || {}),

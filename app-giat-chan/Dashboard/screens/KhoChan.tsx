@@ -259,8 +259,8 @@ export default function KhoChan({
     customerPhone: string
   ) => {
     try {
-      await DonHangService.markOrdersAsCompleted(orderIds);
-      if (totalAmount > 0) {
+      const { allTransactionsRecorded } = await DonHangService.markOrdersAsCompleted(orderIds);
+      if (totalAmount > 0 && !allTransactionsRecorded) {
         await TaiChinhService.createTransaction(
           "IN",
           totalAmount,
@@ -275,12 +275,12 @@ export default function KhoChan({
       });
       setSearchQuery("");
       fetchOrders();
-    } catch {
+    } catch (err: any) {
       setPopup({
         visible: true,
         type: "ERROR",
         title: "Lỗi",
-        message: "Có lỗi mạng hoặc phân quyền khi trả hàng.",
+        message: err?.message || "Có lỗi mạng hoặc phân quyền khi trả hàng.",
       });
     }
   };
@@ -473,7 +473,10 @@ export default function KhoChan({
                 <TouchableOpacity
                   onPress={(e) => {
                     e.stopPropagation();
-                    Linking.openURL(`tel:${order.customer_phone}`);
+                    const safeDial = String(order.customer_phone || "").replace(/[^\d+]/g, "");
+                    if (safeDial.length >= 8) {
+                      Linking.openURL(`tel:${safeDial}`);
+                    }
                   }}
                 >
                   <Text

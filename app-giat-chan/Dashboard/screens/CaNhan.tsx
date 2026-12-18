@@ -12,7 +12,7 @@ export default function CaNhan({ onLogout }: any) {
   const [userInfo, setUserInfo] = useState({
     name: "Đang tải...",
     phone: "Đang tải...",
-    role: "admin",
+    role: "staff",
   });
 
   const [activeModal, setActiveModal] = useState<string | null>(null);
@@ -34,11 +34,21 @@ export default function CaNhan({ onLogout }: any) {
     Alert.alert("Thành công", "Đã cập nhật thông tin cá nhân!");
   };
 
-  const handleChangePassword = () => {
-    if (!editForm.oldPass || !editForm.newPass) return Alert.alert("Lỗi", "Vui lòng nhập đủ mật khẩu!");
-    setActiveModal(null);
-    setEditForm({ ...editForm, oldPass: "", newPass: "" }); 
-    Alert.alert("Thành công", "Mật khẩu đã được đổi an toàn!");
+  const handleChangePassword = async () => {
+    if (!editForm.oldPass || !editForm.newPass) {
+      return Alert.alert("Lỗi", "Vui lòng nhập đủ mật khẩu hiện tại và mật khẩu mới!");
+    }
+    if (editForm.newPass.length < 6 || editForm.newPass.length > 72) {
+      return Alert.alert("Lỗi", "Mật khẩu mới phải từ 6 đến 72 ký tự!");
+    }
+    try {
+      const msg = await HeThongService.changeOwnPassword(editForm.oldPass, editForm.newPass);
+      setActiveModal(null);
+      setEditForm({ ...editForm, oldPass: "", newPass: "" });
+      Alert.alert("Thành công", msg);
+    } catch (err: any) {
+      Alert.alert("Không thể đổi mật khẩu", err?.message || "Mật khẩu hiện tại không đúng hoặc lỗi kết nối!");
+    }
   };
 
   const handleLogout = () => {

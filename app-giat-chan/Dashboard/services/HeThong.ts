@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authFetch } from './apiClient';
+import { authFetch, removeSecureToken, setSecureToken } from './apiClient';
 
 export class HeThongService {
   // 1. Cập nhật Bảng giá mới lên Đám mây (Chỉ ADMIN)
@@ -15,9 +15,10 @@ export class HeThongService {
     }
   }
 
-  // 2. Dọn dẹp bộ nhớ đệm (Cache) của ứng dụng
+  // 2. Dọn dẹp bộ nhớ đệm (Cache) của ứng dụng + hủy token trong Keystore/Keychain
   static async clearSystemCache() {
     try {
+      await removeSecureToken();
       await AsyncStorage.clear();
       return true;
     } catch {
@@ -25,7 +26,7 @@ export class HeThongService {
     }
   }
 
-  // 3. Đọc thông tin Tài khoản đang đăng nhập
+  // 3. Đọc thông tin Tài khoản đang đăng nhập (Fail-closed: mặc định quyền thấp nhất 'staff')
   static async getUserProfile() {
     try {
       const phone = await AsyncStorage.getItem("user_phone");
@@ -35,11 +36,27 @@ export class HeThongService {
       return {
         name: name || "Chưa cập nhật",
         phone: phone || "Chưa cập nhật",
-        role: role || "admin",
+        role: (role || "staff").toLowerCase(),
       };
     } catch (e) {
       console.error("Lỗi đọc dữ liệu cá nhân:", e);
-      return { name: "Lỗi", phone: "Lỗi", role: "admin" };
+      return { name: "Lỗi", phone: "Lỗi", role: "staff" };
     }
+  }
+
+  // 4. Đổi mật khẩu thật trên MySQL & xoay vòng toàn bộ phiên token cũ
+  static async changeOwnPassword(oldPassword: string, newPassword: string): Promise<string> {
+    const res = await authFetch("/api/me/password", {
+      method: "PUT",
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Không thể đổi mật khẩu lúc này!");
+    }
+    if (data.token) {
+      await setSecureToken(data.token);
+    }
+    return data.message || "Đã đổi mật khẩu an toàn!";
   }
 }

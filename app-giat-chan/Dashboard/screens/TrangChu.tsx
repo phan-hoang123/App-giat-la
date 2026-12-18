@@ -17,6 +17,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { styles } from "../styles/globalStyles";
+import { getSecureToken, removeSecureToken, SERVER_IP } from "../services/apiClient";
 import { ThongKeService } from "../services/ThongKe";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -39,7 +40,6 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
 const originalFetch = global.fetch;
 const originalSetItem = AsyncStorage.setItem;
 const originalRemoveItem = AsyncStorage.removeItem;
-const SERVER_IP = "http://20.48.3.215:5001";
 
 const QUICK_ACTIONS = [
   {
@@ -167,14 +167,14 @@ export default function TrangChu({ onLogout }: any) {
     if (isLoggingOutRef.current) return;
     isLoggingOutRef.current = true;
     try {
-      const token = await AsyncStorage.getItem("user_token");
+      const token = await getSecureToken();
       if (token) {
         await originalFetch(`${SERVER_IP}/api/logout`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}` },
         }).catch(() => {});
       }
-      await originalRemoveItem("user_token");
+      await removeSecureToken();
     } catch {}
     if (onLogout) onLogout();
   };
@@ -215,7 +215,7 @@ export default function TrangChu({ onLogout }: any) {
           (method === "POST" &&
             (url.includes("/api/orders") || url.includes("/api/addresses")) &&
             isAllowedToEdit()) ||
-          (method === "PUT" && url.includes("/confirm-booking"));
+          (method === "PUT" && (url.includes("/confirm-booking") || url.includes("/api/me/password")));
 
         if (!isCreatingOrder && !url.includes("/api/login") && !url.includes("/api/logout")) {
           triggerStaffBlockAlert();
@@ -225,7 +225,7 @@ export default function TrangChu({ onLogout }: any) {
 
       let finalInit = init;
       if (url.includes("/api/") && !url.includes("/api/login") && !url.includes("/api/register")) {
-        const token = await AsyncStorage.getItem("user_token");
+        const token = await getSecureToken();
         if (token) {
           const mergedHeaders: Record<string, string> = {};
           if (init?.headers instanceof Headers) {
@@ -253,7 +253,7 @@ export default function TrangChu({ onLogout }: any) {
         !isLoggingOutRef.current
       ) {
         isLoggingOutRef.current = true;
-        await originalRemoveItem("user_token").catch(() => {});
+        await removeSecureToken().catch(() => {});
         Alert.alert(
           "Phiên đăng nhập hết hạn",
           "Vui lòng đăng nhập lại để tiếp tục sử dụng.",
@@ -323,7 +323,7 @@ export default function TrangChu({ onLogout }: any) {
       const savedPhone =
         (await AsyncStorage.getItem("user_phone")) ||
         (await AsyncStorage.getItem("saved_phone"));
-      const token = await AsyncStorage.getItem("user_token");
+      const token = await getSecureToken();
 
       if (savedName) setAdminName(savedName);
       if (savedRole) {
@@ -335,6 +335,25 @@ export default function TrangChu({ onLogout }: any) {
       if (!token) return;
 
       try {
+        // Uu tien goi API /api/me toi gian du lieu; fallback sang /api/staff neu Backend Cloud chua cap nhat
+        const meRes = await originalFetch(`${SERVER_IP}/api/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (meRes.ok) {
+          const me = await meRes.json();
+          if (me && me.role) {
+            const latestRole = String(me.role).toUpperCase();
+            roleRef.current = latestRole;
+            setUserRole(latestRole);
+            await originalSetItem("user_role", latestRole);
+            if (me.name) {
+              setAdminName(me.name);
+              await originalSetItem("user_name", me.name);
+            }
+          }
+          return;
+        }
+
         const res = await originalFetch(`${SERVER_IP}/api/staff`, {
           headers: { Authorization: `Bearer ${token}` },
         });

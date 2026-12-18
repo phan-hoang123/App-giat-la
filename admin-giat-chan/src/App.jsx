@@ -7,6 +7,36 @@ import logoImg from "./assets/favicon.png";
 const API_BASE = "";
 const ORDER_PAGE_SIZE = 10;
 const EXPENSE_PAGE_SIZE = 8;
+const IDLE_SESSION_TIMEOUT_MS = 30 * 60 * 1000; // Tự khóa phiên sau 30 phút treo máy
+
+function readAdminSessionToken() {
+  const sessionTok = sessionStorage.getItem("auth_token");
+  if (sessionTok) return sessionTok;
+  // Di chuyển 1 lần và dọn sạch token cũ từng lưu lâu dài ở localStorage
+  const legacyTok = localStorage.getItem("auth_token");
+  if (legacyTok) {
+    sessionStorage.setItem("auth_token", legacyTok);
+    localStorage.removeItem("auth_token");
+    return legacyTok;
+  }
+  return "";
+}
+
+function readAdminSessionUser() {
+  try {
+    const sessionRaw = sessionStorage.getItem("auth_user");
+    if (sessionRaw) return JSON.parse(sessionRaw);
+    const legacyRaw = localStorage.getItem("auth_user");
+    if (legacyRaw) {
+      sessionStorage.setItem("auth_user", legacyRaw);
+      localStorage.removeItem("auth_user");
+      return JSON.parse(legacyRaw);
+    }
+  } catch {
+    // Bỏ qua dữ liệu JSON lỗi
+  }
+  return null;
+}
 
 const STATUS_CONFIG = {
   NEED_PICKUP: {
@@ -32,8 +62,18 @@ const STATUS_CONFIG = {
   },
 };
 
-const generateCode = (prefix) =>
-  prefix + new Date().getTime().toString().slice(-4);
+const generateCode = (prefix) => {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    return (
+      prefix +
+      Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")
+    );
+  }
+  return prefix + new Date().getTime().toString().slice(-6);
+};
 
 const formatDate = (dateString) => {
   if (!dateString) return "---";
@@ -88,18 +128,9 @@ const parseItems = (rawItems) => {
 // 2. COMPONENT CHÍNH (DASHBOARD V14 STYLE)
 // ==========================================
 export default function AdminDashboard() {
-  // Trạng thái phiên đăng nhập (Token + User)
-  const [authToken, setAuthToken] = useState(
-    () => localStorage.getItem("auth_token") || "",
-  );
-  const [authUser, setAuthUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem("auth_user");
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  // Trạng thái phiên đăng nhập (Lưu trong sessionStorage tự hủy khi đóng trình duyệt + tự khóa khi treo máy)
+  const [authToken, setAuthToken] = useState(readAdminSessionToken);
+  const [authUser, setAuthUser] = useState(readAdminSessionUser);
   const [loginForm, setLoginForm] = useState({ phone: "", password: "" });
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
@@ -174,6 +205,8 @@ export default function AdminDashboard() {
   const isAdmin = (currentUser.role || "STAFF").toUpperCase() === "ADMIN";
 
   const clearSession = useCallback((msg) => {
+    sessionStorage.removeItem("auth_token");
+    sessionStorage.removeItem("auth_user");
     localStorage.removeItem("auth_token");
     localStorage.removeItem("auth_user");
     setAuthToken("");
@@ -241,8 +274,10 @@ export default function AdminDashboard() {
         ...data.user,
         role: (data.user?.role || "STAFF").toUpperCase(),
       };
-      localStorage.setItem("auth_token", data.token);
-      localStorage.setItem("auth_user", JSON.stringify(userObj));
+      sessionStorage.setItem("auth_token", data.token);
+      sessionStorage.setItem("auth_user", JSON.stringify(userObj));
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("auth_user");
       setAuthToken(data.token);
       setAuthUser(userObj);
       setLoginForm({ phone: "", password: "" });
@@ -372,6 +407,27 @@ export default function AdminDashboard() {
     }, 0);
     return () => clearTimeout(timer);
   }, [authToken, loadData]);
+
+  // Tự động thu hồi & khóa phiên quản trị sau 30 phút không tương tác trên máy dùng chung
+  useEffect(() => {
+    if (!authToken) return undefined;
+    let idleTimer = null;
+    const lockIdleSession = () => {
+      authFetch("/api/logout", { method: "POST" }).catch(() => {});
+      clearSession("Phiên làm việc đã tự động khóa sau 30 phút không thao tác!");
+    };
+    const resetTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(lockIdleSession, IDLE_SESSION_TIMEOUT_MS);
+    };
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+    return () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [authToken, authFetch, clearSession]);
 
   // Nạp lại phân trang Đơn hàng từ Server khi đổi trang / tìm kiếm / bộ lọc
   useEffect(() => {
@@ -551,7 +607,7 @@ export default function AdminDashboard() {
         return showToast(`❌ ${data.error || "Không thể cập nhật trạng thái!"}`);
       }
 
-      if (newStatus === "COMPLETED") {
+      if (newStatus === "COMPLETED" && !data.transactionRecorded) {
         const order =
           orders.find((o) => o.db_id === dbId) ||
           pagedOrders.content.find((o) => o.db_id === dbId);
@@ -814,7 +870,7 @@ export default function AdminDashboard() {
     (t) => t.date === todayFormattedDate,
   );
 
-  const totalInToday = filteredTransactions
+  const totalInToday = filteredTransactions 
     .filter((t) => t.type === "IN")
     .reduce((sum, t) => sum + t.amount, 0);
   const totalOutToday = filteredTransactions

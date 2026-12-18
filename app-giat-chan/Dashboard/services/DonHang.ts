@@ -13,15 +13,15 @@ export class DonHangService {
 
   // 2. Tạo đơn hàng mới
   static async createOrder(payload: any) {
-    try {
-      const res = await authFetch("/api/orders", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      return res.ok;
-    } catch {
-      throw new Error("Lỗi mạng");
+    const res = await authFetch("/api/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || "Không thể tạo đơn hàng");
     }
+    return true;
   }
 
   // 2b. Sửa đơn hàng theo bảng giá (Chỉ ADMIN)
@@ -57,44 +57,49 @@ export class DonHangService {
     }
   }
 
-  // 4. Cập nhật trạng thái đơn hàng (Khi trả hàng — Chỉ ADMIN)
-  static async markOrdersAsCompleted(orderIds: number[]) {
-    try {
-      await Promise.all(
-        orderIds.map((id) =>
-          authFetch(`/api/orders/${id}/status`, {
-            method: "PUT",
-            body: JSON.stringify({ newStatus: "COMPLETED" }),
-          })
-        )
-      );
-      return true;
-    } catch {
-      throw new Error("Lỗi cập nhật trạng thái");
-    }
+  // 4. Cập nhật trạng thái đơn hàng (Khi trả hàng — Chỉ ADMIN, hỗ trợ ghi phiếu thu nguyên tử từ Backend)
+  static async markOrdersAsCompleted(
+    orderIds: number[]
+  ): Promise<{ allTransactionsRecorded: boolean }> {
+    const results = await Promise.all(
+      orderIds.map(async (id) => {
+        const res = await authFetch(`/api/orders/${id}/status`, {
+          method: "PUT",
+          body: JSON.stringify({ newStatus: "COMPLETED" }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Không thể cập nhật trạng thái trả hàng");
+        }
+        return Boolean(data.transactionRecorded);
+      })
+    );
+    return {
+      allTransactionsRecorded: results.length > 0 && results.every(Boolean),
+    };
   }
 
   // 4b. Xác nhận đã lấy đồ từ Lịch đặt Web -> Đưa vào Kho giặt (NEED_PICKUP)
   static async confirmWebBookingPickup(orderIds: number[]) {
-    try {
-      await Promise.all(
-        orderIds.map(async (id) => {
-          const res = await authFetch(`/api/orders/${id}/confirm-booking`, {
+    await Promise.all(
+      orderIds.map(async (id) => {
+        const res = await authFetch(`/api/orders/${id}/confirm-booking`, {
+          method: "PUT",
+          body: JSON.stringify({ newStatus: "NEED_PICKUP" }),
+        });
+        if (!res.ok) {
+          const fb = await authFetch(`/api/orders/${id}/status`, {
             method: "PUT",
             body: JSON.stringify({ newStatus: "NEED_PICKUP" }),
           });
-          if (!res.ok) {
-            await authFetch(`/api/orders/${id}/status`, {
-              method: "PUT",
-              body: JSON.stringify({ newStatus: "NEED_PICKUP" }),
-            });
+          if (!fb.ok) {
+            const errData = await fb.json().catch(() => ({}));
+            throw new Error(errData.error || "Không thể tiếp nhận lịch đặt Web");
           }
-        })
-      );
-      return true;
-    } catch {
-      throw new Error("Lỗi tiếp nhận lịch đặt Web");
-    }
+        }
+      })
+    );
+    return true;
   }
 
   // 5. Thống kê sản lượng theo ngày
