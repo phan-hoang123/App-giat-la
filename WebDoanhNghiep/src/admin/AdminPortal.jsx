@@ -19,6 +19,35 @@ import CustomerBookingsTab from './CustomerBookingsTab';
 
 const ORDER_PAGE_SIZE = 10;
 const EXPENSE_PAGE_SIZE = 8;
+const IDLE_SESSION_TIMEOUT_MS = 30 * 60 * 1000; // Tự khóa phiên quản trị sau 30 phút treo máy
+
+function readPortalSessionToken() {
+  const sessionTok = sessionStorage.getItem('auth_token');
+  if (sessionTok) return sessionTok;
+  const legacyTok = localStorage.getItem('auth_token');
+  if (legacyTok) {
+    sessionStorage.setItem('auth_token', legacyTok);
+    localStorage.removeItem('auth_token');
+    return legacyTok;
+  }
+  return '';
+}
+
+function readPortalSessionUser() {
+  try {
+    const sessionRaw = sessionStorage.getItem('auth_user');
+    if (sessionRaw) return JSON.parse(sessionRaw);
+    const legacyRaw = localStorage.getItem('auth_user');
+    if (legacyRaw) {
+      sessionStorage.setItem('auth_user', legacyRaw);
+      localStorage.removeItem('auth_user');
+      return JSON.parse(legacyRaw);
+    }
+  } catch {
+    // Bỏ qua dữ liệu JSON lỗi
+  }
+  return null;
+}
 
 const STATUS_CONFIG = {
   WEB_BOOKING: {
@@ -98,15 +127,8 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
   const [apiBase, setApiBase] = useState('');
   const [backendMode, setBackendMode] = useState('CLOUD');
 
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('auth_token') || '');
-  const [authUser, setAuthUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('auth_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [authToken, setAuthToken] = useState(readPortalSessionToken);
+  const [authUser, setAuthUser] = useState(readPortalSessionUser);
 
   const [loginForm, setLoginForm] = useState({ phone: '', password: '' });
   const [loginError, setLoginError] = useState('');
@@ -201,6 +223,8 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
   }, []);
 
   const clearSession = useCallback((msg) => {
+    sessionStorage.removeItem('auth_token');
+    sessionStorage.removeItem('auth_user');
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
     clearLocalWebBookings();
@@ -276,8 +300,10 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
         ...data.user,
         role: (data.user?.role || 'STAFF').toUpperCase(),
       };
-      localStorage.setItem('auth_token', data.token);
-      localStorage.setItem('auth_user', JSON.stringify(userObj));
+      sessionStorage.setItem('auth_token', data.token);
+      sessionStorage.setItem('auth_user', JSON.stringify(userObj));
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('auth_user');
       setAuthToken(data.token);
       setAuthUser(userObj);
       setAuthVerified(true);
@@ -402,7 +428,8 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
             const me = normalized.find((u) => u.id === authUser.id);
             if (me && me.role !== authUser.role) {
               const synced = { ...authUser, role: me.role, name: me.name };
-              localStorage.setItem('auth_user', JSON.stringify(synced));
+              sessionStorage.setItem('auth_user', JSON.stringify(synced));
+              localStorage.removeItem('auth_user');
               setAuthUser(synced);
             }
           }
@@ -421,6 +448,27 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
     if (!authToken) return;
     loadData();
   }, [authToken, loadData]);
+
+  // Tự động thu hồi & khóa phiên quản trị sau 30 phút không thao tác trên máy dùng chung
+  useEffect(() => {
+    if (!authToken) return undefined;
+    let idleTimer = null;
+    const lockIdleSession = () => {
+      authFetch('/api/logout', { method: 'POST' }).catch(() => {});
+      clearSession('Phiên làm việc đã tự động khóa sau 30 phút không thao tác!');
+    };
+    const resetTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(lockIdleSession, IDLE_SESSION_TIMEOUT_MS);
+    };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+    return () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [authToken, authFetch, clearSession]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -732,8 +780,14 @@ export default function AdminPortal({ onBackToSite, onOpenBookingOnSite }) {
       return showToast(`❌ ${data.error || 'Không thể cập nhật trạng thái!'}`);
     }
 
-    // Lưu ý: Nên chuyển việc tự động ghi phiếu thu này sang Backend trong cùng @Transactional
-    if (newStatus === 'COMPLETED' && existingOrder && existingOrder.rawTotal > 0) {
+    // Backend Java moi da tu dong ghi phieu thu nguyen tu trong cung @Transactional (data.transactionRecorded === true)
+    // Chi fallback goi POST /api/transactions neu dang ket noi ban Backend Cloud cu chua nang cap
+    if (
+      newStatus === 'COMPLETED' &&
+      !data.transactionRecorded &&
+      existingOrder &&
+      existingOrder.rawTotal > 0
+    ) {
       await handleAddTransaction(
         'IN',
         existingOrder.rawTotal,
