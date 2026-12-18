@@ -1,11 +1,14 @@
 package com.giatchan.filter;
 
+import com.giatchan.security.AuditLogService;
 import com.giatchan.security.RateLimiter;
 import com.giatchan.security.TokenStore;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -18,19 +21,23 @@ import java.util.stream.Collectors;
 @Component
 public class AuthFilter extends OncePerRequestFilter {
 
+    private static final Logger auditLog = LoggerFactory.getLogger("SECURITY_AUDIT");
     private static final Set<String> TRUSTED_PROXIES = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1");
 
     private final TokenStore tokenStore;
     private final RateLimiter rateLimiter;
+    private final AuditLogService auditLogService;
     private final Set<String> configuredOrigins;
 
     public AuthFilter(
             TokenStore tokenStore,
             RateLimiter rateLimiter,
+            AuditLogService auditLogService,
             @Value("${ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://localhost:8081}") String allowedOriginsRaw
     ) {
         this.tokenStore = tokenStore;
         this.rateLimiter = rateLimiter;
+        this.auditLogService = auditLogService;
         this.configuredOrigins = Arrays.stream(allowedOriginsRaw.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
@@ -59,11 +66,25 @@ public class AuthFilter extends OncePerRequestFilter {
         return configuredOrigins.contains(origin.trim());
     }
 
+    private boolean isSecureRequest(HttpServletRequest request) {
+        if (request.isSecure()) return true;
+        String remoteAddr = request.getRemoteAddr() != null ? request.getRemoteAddr() : "";
+        if (TRUSTED_PROXIES.contains(remoteAddr)) {
+            String proto = request.getHeader("X-Forwarded-Proto");
+            return proto != null && "https".equalsIgnoreCase(proto.trim());
+        }
+        return false;
+    }
+
     private void applySecurityAndCorsHeaders(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
         response.setHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+        response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+        if (isSecureRequest(request)) {
+            response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        }
 
         String origin = request.getHeader("Origin");
         if (isAllowedOrigin(origin)) {
@@ -118,14 +139,16 @@ public class AuthFilter extends OncePerRequestFilter {
         // 1. Gioi han tan suat (Rate Limiting) chong Brute-force & Spam
         if ("POST".equalsIgnoreCase(method) && "/api/login".equals(path)) {
             if (!rateLimiter.allow("LOGIN:" + clientIp, 8, 5 * 60 * 1000L)) {
+                auditLogService.logRaw("RATE_LIMIT_LOGIN", null, null, null, clientIp, path, "Exceeded 8 req / 5m");
                 sendJsonError(response, 429, "Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau 5 phút!");
                 return;
             }
+            request.setAttribute("resolvedClientIp", clientIp);
             filterChain.doFilter(request, response);
             return;
         }
 
-        if ("GET".equalsIgnoreCase(method) && "/api/public/prices".equals(path)) {
+        if ("GET".equalsIgnoreCase(method) && ("/api/public/prices".equals(path) || "/api/public/summary".equals(path))) {
             if (!rateLimiter.allow("PRICES:" + clientIp, 60, 60 * 1000L)) {
                 sendJsonError(response, 429, "Quá nhiều yêu cầu, vui lòng thử lại sau ít giây!");
                 return;
@@ -172,14 +195,17 @@ public class AuthFilter extends OncePerRequestFilter {
 
         TokenStore.SessionUser user = tokenStore.getSession(token);
         if (user == null) {
+            auditLog.warn("[UNAUTHORIZED] 401 {} {} from IP={}", method, path, clientIp);
             sendJsonError(response, 401, "Chưa đăng nhập hoặc phiên đã hết hạn!");
             return;
         }
 
-        // Danh sach API chi ADMIN moi duoc phep goi
+        // Danh sach API chi ADMIN moi duoc phep goi (Defense-in-Depth ngay tai Filter bien)
         boolean isAdminOnly =
                 "DELETE".equalsIgnoreCase(method)
                 || "/api/register".equals(path)
+                || "/api/audit-logs".equals(path)
+                || ("PUT".equalsIgnoreCase(method) && path.matches("^/api/orders/\\d+$"))
                 || ("PUT".equalsIgnoreCase(method) && path.matches("^/api/orders/\\d+/status$"))
                 || ("POST".equalsIgnoreCase(method) && "/api/transactions".equals(path))
                 || ("PUT".equalsIgnoreCase(method) && "/api/prices".equals(path))
@@ -188,11 +214,13 @@ public class AuthFilter extends OncePerRequestFilter {
                 || ("PUT".equalsIgnoreCase(method) && path.matches("^/api/inventory/\\d+/(restock|consume)$"));
 
         if (isAdminOnly && !"ADMIN".equalsIgnoreCase(user.role())) {
+            auditLogService.logEvent("RBAC_FORBIDDEN_403", user, clientIp, method + " " + path, "STAFF attempted ADMIN endpoint");
             sendJsonError(response, 403, "Không có quyền! Chỉ Quản lý (ADMIN) mới được thực hiện thao tác này.");
             return;
         }
 
         request.setAttribute("currentUser", user);
+        request.setAttribute("resolvedClientIp", clientIp);
         filterChain.doFilter(request, response);
     }
 

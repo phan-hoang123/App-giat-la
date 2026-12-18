@@ -1,0 +1,25 @@
+# Build output
+target/
+*.jar
+*.war
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.sql
+!schema.example.sql
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+
+# Logs & IDE
+*.log
+logs/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

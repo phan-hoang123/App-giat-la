@@ -1,7 +1,11 @@
 package com.giatchan.controller;
 
+import com.giatchan.security.AuditLogService;
+import com.giatchan.security.RateLimiter;
 import com.giatchan.security.TokenStore;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -18,22 +22,35 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
+@SuppressWarnings("null")
 public class AuthController {
 
     private final JdbcTemplate jdbcTemplate;
     private final TokenStore tokenStore;
+    private final RateLimiter rateLimiter;
+    private final AuditLogService auditLogService;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
+    // Hash gia dung de can bang thoi gian phan hoi khi SDT khong ton tai (chong Timing Enumeration)
+    private final String dummyBcryptHash = passwordEncoder.encode(" DummyConstantTimingGuard#2026! ");
 
-    public AuthController(JdbcTemplate jdbcTemplate, TokenStore tokenStore) {
+    public AuthController(
+            JdbcTemplate jdbcTemplate,
+            TokenStore tokenStore,
+            RateLimiter rateLimiter,
+            AuditLogService auditLogService
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.tokenStore = tokenStore;
+        this.rateLimiter = rateLimiter;
+        this.auditLogService = auditLogService;
     }
 
     // 1. API DANG NHAP (/api/login)
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> login(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         String phone = body.get("phone") != null ? body.get("phone").toString().trim() : "";
         String password = body.get("password") != null ? body.get("password").toString() : "";
+        String clientIp = String.valueOf(request.getAttribute("resolvedClientIp"));
 
         if (phone.isEmpty() || password.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập đầy đủ SĐT và mật khẩu!"));
@@ -42,10 +59,21 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("error", "Thông tin đăng nhập không hợp lệ!"));
         }
 
+        // Khoa tam thoi theo SĐT tai khoan de chong Brute-force phan tan qua nhieu IP
+        String accountLockKey = "LOGIN_ACCT:" + phone;
+        if (!rateLimiter.allow(accountLockKey, 6, 10 * 60 * 1000L)) {
+            auditLogService.logRaw("ACCOUNT_LOCKED", null, phone, null, clientIp, "/api/login", "Account temporarily locked for 10m");
+            return ResponseEntity.status(429).body(Map.of(
+                    "error", "Tài khoản tạm khóa bảo vệ trong 10 phút do nhập sai quá nhiều lần!"
+            ));
+        }
+
         var users = jdbcTemplate.queryForList(
                 "SELECT * FROM users WHERE phone = ?", phone
         );
         if (users.isEmpty()) {
+            passwordEncoder.matches(password, dummyBcryptHash);
+            auditLogService.logRaw("LOGIN_FAILED", null, phone, null, clientIp, "/api/login", "Unknown phone");
             return ResponseEntity.status(400).body(Map.of("error", "Sai SĐT hoặc Mật khẩu!"));
         }
 
@@ -73,14 +101,19 @@ public class AuthController {
         }
 
         if (!isMatch) {
+            auditLogService.logRaw("LOGIN_FAILED", id, phone, null, clientIp, "/api/login", "Invalid password");
             return ResponseEntity.status(400).body(Map.of("error", "Sai SĐT hoặc Mật khẩu!"));
         }
+
+        // Dang nhap dung -> xoa bo dem sai cua tai khoan
+        rateLimiter.reset(accountLockKey);
 
         String name = String.valueOf(user.get("name"));
         String rawRole = user.get("role") != null ? user.get("role").toString().trim().toUpperCase() : "STAFF";
         String role = "ADMIN".equals(rawRole) ? "ADMIN" : "STAFF";
 
         String token = tokenStore.createSession(id, name, phone, role);
+        auditLogService.logRaw("LOGIN_SUCCESS", id, phone, role, clientIp, "/api/login", "Session issued");
 
         return ResponseEntity.ok(Map.of(
                 "message", "Đăng nhập thành công!",
@@ -96,6 +129,82 @@ public class AuthController {
             tokenStore.removeSession(authHeader.substring(7).trim());
         }
         return ResponseEntity.ok(Map.of("message", "Đã đăng xuất thành công!"));
+    }
+
+    // 1c. API LAY THONG TIN TAI KHOAN HIEN TAI (/api/me — khong can quet danh sach toan bo nhan su)
+    @GetMapping("/me")
+    public ResponseEntity<?> getCurrentProfile(HttpServletRequest request) {
+        Object attr = request.getAttribute("currentUser");
+        if (!(attr instanceof TokenStore.SessionUser currentUser)) {
+            return ResponseEntity.status(401).body(Map.of("error", "Chưa đăng nhập hoặc phiên đã hết hạn!"));
+        }
+        return ResponseEntity.ok(Map.of(
+                "id", currentUser.id(),
+                "name", currentUser.name(),
+                "phone", currentUser.phone(),
+                "role", currentUser.role()
+        ));
+    }
+
+    // 1d. API DOI MAT KHAU CA NHAN AN TOAN (/api/me/password — Xac minh mat khau cu, ma hoa BCrypt & thu hoi toan bo phien cu)
+    @PutMapping("/me/password")
+    public ResponseEntity<?> changeOwnPassword(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        Object attr = request.getAttribute("currentUser");
+        if (!(attr instanceof TokenStore.SessionUser currentUser)) {
+            return ResponseEntity.status(401).body(Map.of("error", "Chưa đăng nhập hoặc phiên đã hết hạn!"));
+        }
+
+        String oldPassword = body.get("oldPassword") != null ? body.get("oldPassword").toString() : "";
+        String newPassword = body.get("newPassword") != null ? body.get("newPassword").toString() : "";
+
+        if (oldPassword.isEmpty() || newPassword.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới!"));
+        }
+        if (newPassword.length() < 6 || newPassword.length() > 72) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Mật khẩu mới phải từ 6 đến 72 ký tự!"));
+        }
+        if (oldPassword.equals(newPassword)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Mật khẩu mới phải khác mật khẩu hiện tại!"));
+        }
+
+        var rows = jdbcTemplate.queryForList("SELECT password FROM users WHERE id = ?", currentUser.id());
+        if (rows.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy tài khoản người dùng!"));
+        }
+
+        String storedPass = (String) rows.get(0).get("password");
+        boolean isOldMatch = false;
+        if (storedPass != null) {
+            if (storedPass.startsWith("$2")) {
+                isOldMatch = passwordEncoder.matches(oldPassword, storedPass);
+            } else {
+                isOldMatch = MessageDigest.isEqual(
+                        oldPassword.getBytes(StandardCharsets.UTF_8),
+                        storedPass.getBytes(StandardCharsets.UTF_8)
+                );
+            }
+        }
+        if (!isOldMatch) {
+            auditLogService.logEvent("PASSWORD_CHANGE_FAILED", currentUser, String.valueOf(request.getAttribute("resolvedClientIp")),
+                    "user:" + currentUser.id(), "Wrong current password");
+            return ResponseEntity.badRequest().body(Map.of("error", "Mật khẩu hiện tại không chính xác!"));
+        }
+
+        String newHash = passwordEncoder.encode(newPassword);
+        jdbcTemplate.update("UPDATE users SET password = ? WHERE id = ?", newHash, currentUser.id());
+
+        // Thu hoi toan bo token cu tren moi thiet bi & cap token moi cho phien hien tai
+        tokenStore.revokeSessionsByUserId(currentUser.id());
+        String freshToken = tokenStore.createSession(
+                currentUser.id(), currentUser.name(), currentUser.phone(), currentUser.role()
+        );
+        auditLogService.logEvent("PASSWORD_CHANGED", currentUser, String.valueOf(request.getAttribute("resolvedClientIp")),
+                "user:" + currentUser.id(), "Password updated & all prior sessions revoked");
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Đã đổi mật khẩu an toàn và thu hồi các phiên đăng nhập cũ!",
+                "token", freshToken
+        ));
     }
 
     // 2. API TAO TAI KHOAN (/api/register) — DA KHOA: Chi ADMIN da dang nhap moi duoc phep goi
@@ -137,6 +246,8 @@ public class AuthController {
                 "INSERT INTO users (phone, name, password, role) VALUES (?, ?, ?, ?)",
                 phone, name, hashedPassword, role
         );
+        auditLogService.logEvent("USER_REGISTERED", currentUser, String.valueOf(request.getAttribute("resolvedClientIp")),
+                "phone:" + phone, "Role=" + role);
 
         return ResponseEntity.ok(Map.of(
                 "message", "Tạo tài khoản nhân sự thành công!",
@@ -191,7 +302,8 @@ public class AuthController {
             return ps;
         }, keyHolder);
 
-        String newId = keyHolder.getKey() != null ? keyHolder.getKey().toString() : "0";
+        Number generatedKey = keyHolder.getKey();
+        String newId = generatedKey != null ? generatedKey.toString() : "0";
         return ResponseEntity.ok(Map.of("id", newId, "text", text));
     }
 }

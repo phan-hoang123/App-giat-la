@@ -1,5 +1,7 @@
 package com.giatchan.controller;
 
+import com.giatchan.security.AuditLogService;
+import com.giatchan.security.OrderPriceValidator;
 import com.giatchan.security.TokenStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -9,20 +11,42 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/orders")
+@SuppressWarnings("null")
 public class OrderController {
 
-    private final JdbcTemplate jdbcTemplate;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-    public OrderController(JdbcTemplate jdbcTemplate) {
+    private final JdbcTemplate jdbcTemplate;
+    private final OrderPriceValidator priceValidator;
+    private final AuditLogService auditLogService;
+
+    public OrderController(
+            JdbcTemplate jdbcTemplate,
+            OrderPriceValidator priceValidator,
+            AuditLogService auditLogService
+    ) {
         this.jdbcTemplate = jdbcTemplate;
+        this.priceValidator = priceValidator;
+        this.auditLogService = auditLogService;
+    }
+
+    private String generateSecureCode(String prefix, int randomLen) {
+        StringBuilder sb = new StringBuilder(prefix);
+        for (int i = 0; i < randomLen; i++) {
+            sb.append(CODE_ALPHABET.charAt(SECURE_RANDOM.nextInt(CODE_ALPHABET.length())));
+        }
+        return sb.toString();
     }
 
     private boolean isAdmin(HttpServletRequest request) {
@@ -30,17 +54,25 @@ public class OrderController {
         return attr instanceof TokenStore.SessionUser u && "ADMIN".equalsIgnoreCase(u.role());
     }
 
-    // 1. Lay danh sach don hang (ho tro phan trang, tim kiem, loc trang thai)
+    // 1. Lay danh sach don hang (ho tro phan trang, tim kiem, loc trang thai; gioi han du lieu lich su cho STAFF)
     @GetMapping
     public ResponseEntity<?> getAllOrders(
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String q) {
+            @RequestParam(required = false) String q,
+            HttpServletRequest request) {
 
         if (page == null) {
+            if (isAdmin(request)) {
+                var orders = jdbcTemplate.queryForList(
+                        "SELECT * FROM orders ORDER BY created_at DESC"
+                );
+                return ResponseEntity.ok(orders);
+            }
+            // STAFF chi tai cac don dang van hanh hoac 300 don gan nhat de chong xuat toan bo kho du lieu lich su
             var orders = jdbcTemplate.queryForList(
-                    "SELECT * FROM orders ORDER BY created_at DESC"
+                    "SELECT * FROM orders ORDER BY created_at DESC LIMIT 300"
             );
             return ResponseEntity.ok(orders);
         }
@@ -68,8 +100,9 @@ public class OrderController {
             params.add(kw);
         }
 
+        String countSql = "SELECT COUNT(*) FROM orders" + where.toString();
         Integer totalItems = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM orders" + where,
+                countSql,
                 Integer.class,
                 params.toArray()
         );
@@ -79,8 +112,9 @@ public class OrderController {
         dataParams.add(pageSize);
         dataParams.add(offset);
 
+        String selectSql = "SELECT * FROM orders" + where.toString() + " ORDER BY created_at DESC LIMIT ? OFFSET ?";
         var content = jdbcTemplate.queryForList(
-                "SELECT * FROM orders" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                selectSql,
                 dataParams.toArray()
         );
 
@@ -93,9 +127,10 @@ public class OrderController {
         ));
     }
 
-    // 2. Tao don hang moi (Mac dinh NEED_PICKUP, co Validate phia Server)
+    // 2. Tao don hang moi (Mac dinh NEED_PICKUP, doi chieu don gia & tong tien voi bang `prices` phia Server)
     @PostMapping
-    public ResponseEntity<?> createOrder(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> createOrder(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        boolean callerIsAdmin = isAdmin(request);
         String customerName = body.get("customer_name") != null ? body.get("customer_name").toString().trim() : "";
         String customerPhone = body.get("customer_phone") != null ? body.get("customer_phone").toString().trim() : "";
         String address = body.get("address") != null ? body.get("address").toString().trim() : "";
@@ -117,14 +152,20 @@ public class OrderController {
         if (items.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Chi tiết dịch vụ giặt không được để trống!"));
         }
-        if (totalAmount <= 0 || totalAmount > 100_000_000) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Tổng tiền đơn hàng không hợp lệ!"));
+
+        OrderPriceValidator.PriceCheckResult priceCheck =
+                priceValidator.validateOrderAmount(items, totalAmount, callerIsAdmin, false);
+        if (!priceCheck.valid()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Objects.requireNonNullElse(priceCheck.errorMessage(), "Tổng tiền đơn hàng không hợp lệ!")
+            ));
         }
+        int verifiedTotal = priceCheck.verifiedTotal();
 
         String rawCode = body.get("order_code") != null ? body.get("order_code").toString().trim() : "";
         String orderCode = (!rawCode.isEmpty() && rawCode.length() <= 20)
                 ? rawCode
-                : "DH" + (System.currentTimeMillis() % 1000000);
+                : generateSecureCode("DH", 8);
 
         String sql = "INSERT INTO orders (order_code, customer_name, customer_phone, address, items, total_amount, status) " +
                 "VALUES (?, ?, ?, ?, ?, ?, 'NEED_PICKUP')";
@@ -137,11 +178,12 @@ public class OrderController {
             ps.setString(3, customerPhone);
             ps.setString(4, address);
             ps.setString(5, items);
-            ps.setInt(6, totalAmount);
+            ps.setInt(6, verifiedTotal);
             return ps;
         }, keyHolder);
 
-        Number newId = keyHolder.getKey() != null ? keyHolder.getKey().longValue() : 0;
+        Number generatedKey = keyHolder.getKey();
+        long newId = generatedKey != null ? generatedKey.longValue() : 0L;
         return ResponseEntity.ok(Map.of(
                 "message", "Lưu đơn hàng thành công!",
                 "id", newId
@@ -161,7 +203,7 @@ public class OrderController {
             ));
         }
 
-        var rows = jdbcTemplate.queryForList("SELECT * FROM orders WHERE id = ?", orderId);
+        var rows = jdbcTemplate.queryForList("SELECT * FROM orders WHERE id = ? FOR UPDATE", orderId);
         if (rows.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy đơn hàng cần sửa!"));
         }
@@ -205,9 +247,14 @@ public class OrderController {
         if (items.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Vui lòng chọn ít nhất 1 món trong bảng giá!"));
         }
-        if (totalAmount <= 0 || totalAmount > 100_000_000) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Tổng tiền đơn hàng không hợp lệ!"));
+        OrderPriceValidator.PriceCheckResult priceCheck =
+                priceValidator.validateOrderAmount(items, totalAmount, true, false);
+        if (!priceCheck.valid()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Objects.requireNonNullElse(priceCheck.errorMessage(), "Tổng tiền đơn hàng không hợp lệ!")
+            ));
         }
+        totalAmount = priceCheck.verifiedTotal();
 
         jdbcTemplate.update(
                 "UPDATE orders SET customer_name = ?, customer_phone = ?, address = ?, items = ?, total_amount = ? WHERE id = ?",
@@ -245,13 +292,18 @@ public class OrderController {
             }
         }
 
+        TokenStore.SessionUser admin = (TokenStore.SessionUser) request.getAttribute("currentUser");
+        auditLogService.logEvent("ORDER_UPDATED", admin, String.valueOf(request.getAttribute("resolvedClientIp")),
+                "orderId:" + orderId, "totalAmount=" + totalAmount);
+
         return ResponseEntity.ok(Map.of(
                 "message", "Đã cập nhật đơn hàng thành công!",
                 "id", orderId
         ));
     }
 
-    // 3. Cap nhat trang thai don hang (Chi ADMIN)
+    // 3. Cap nhat trang thai don hang + Tu dong ghi phieu thu nguyen tu (Chi ADMIN, khoa dong FOR UPDATE chong Race Condition)
+    @Transactional
     @PutMapping("/{id}/status")
     public ResponseEntity<?> updateOrderStatus(
             @PathVariable("id") Long orderId,
@@ -266,20 +318,89 @@ public class OrderController {
             return ResponseEntity.badRequest().body(Map.of("error", "Trạng thái đơn hàng không hợp lệ!"));
         }
 
-        int updated = jdbcTemplate.update("UPDATE orders SET status = ? WHERE id = ?", newStatus, orderId);
-        if (updated == 0) {
+        var rows = jdbcTemplate.queryForList(
+                "SELECT id, order_code, customer_name, customer_phone, total_amount, status FROM orders WHERE id = ? FOR UPDATE",
+                orderId
+        );
+        if (rows.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy đơn hàng!"));
         }
-        return ResponseEntity.ok(Map.of("message", "Đã cập nhật trạng thái!", "status", newStatus));
+
+        Map<String, Object> existing = rows.get(0);
+        String currentStatus = existing.get("status") != null
+                ? existing.get("status").toString().trim().toUpperCase()
+                : "";
+
+        if ("COMPLETED".equals(currentStatus) && "COMPLETED".equals(newStatus)) {
+            return ResponseEntity.status(409).body(Map.of(
+                    "error", "Đơn hàng này đã được trả khách và ghi nhận doanh thu trước đó!"
+            ));
+        }
+        if ("CANCELLED".equals(currentStatus) && "COMPLETED".equals(newStatus)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Không thể hoàn tất trả hàng cho đơn đã hủy!"
+            ));
+        }
+
+        jdbcTemplate.update("UPDATE orders SET status = ? WHERE id = ?", newStatus, orderId);
+
+        boolean transactionRecorded = false;
+        if (!"COMPLETED".equals(currentStatus) && "COMPLETED".equals(newStatus)) {
+            int totalAmount = (existing.get("total_amount") instanceof Number num) ? num.intValue() : 0;
+            if (totalAmount > 0) {
+                String orderCode = existing.get("order_code") != null
+                        ? existing.get("order_code").toString().trim()
+                        : ("#" + orderId);
+                String customerName = existing.get("customer_name") != null
+                        ? existing.get("customer_name").toString().trim()
+                        : "Khách hàng";
+                String customerPhone = existing.get("customer_phone") != null
+                        ? existing.get("customer_phone").toString().trim()
+                        : "";
+
+                String orderMarker = "Thu tiền đơn " + orderCode;
+                Integer dupTx = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM transactions WHERE type = 'IN' AND description LIKE ?",
+                        Integer.class,
+                        orderMarker + "%"
+                );
+                if (dupTx == null || dupTx == 0) {
+                    String transCode = generateSecureCode("THU-", 8);
+                    String desc = orderMarker + " - " + customerName
+                            + (!customerPhone.isEmpty() ? " (" + customerPhone + ")" : "");
+                    if (desc.length() > 300) {
+                        desc = desc.substring(0, 300);
+                    }
+                    jdbcTemplate.update(
+                            "INSERT INTO transactions (trans_code, type, amount, description) VALUES (?, 'IN', ?, ?)",
+                            transCode, totalAmount, desc
+                    );
+                }
+                transactionRecorded = true;
+            }
+        }
+
+        TokenStore.SessionUser admin = (TokenStore.SessionUser) request.getAttribute("currentUser");
+        auditLogService.logEvent("ORDER_STATUS_CHANGED", admin, String.valueOf(request.getAttribute("resolvedClientIp")),
+                "orderId:" + orderId, currentStatus + "->" + newStatus + " txRecorded=" + transactionRecorded);
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Đã cập nhật trạng thái!",
+                "status", newStatus,
+                "transactionRecorded", transactionRecorded
+        ));
     }
 
     // 4. Tiep nhan & chot don tu Lich dat Web vao Kho giat
-    // BAO MAT [HIGH-02]: Bat buoc don phai dang o trang thai WEB_BOOKING, ngan STAFF sua/huy don cu da hoan thanh!
+    // BAO MAT [HIGH-02]: Khoa dong FOR UPDATE trong @Transactional chong Race Condition & ngan STAFF sua/huy don cu!
+    @Transactional
     @PutMapping("/{id}/confirm-booking")
     public ResponseEntity<?> confirmWebBooking(
             @PathVariable("id") Long orderId,
-            @RequestBody Map<String, Object> body) {
-        var rows = jdbcTemplate.queryForList("SELECT * FROM orders WHERE id = ?", orderId);
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        boolean callerIsAdmin = isAdmin(request);
+        var rows = jdbcTemplate.queryForList("SELECT * FROM orders WHERE id = ? FOR UPDATE", orderId);
         if (rows.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy lịch đặt cần xác nhận!"));
         }
@@ -333,11 +454,26 @@ public class OrderController {
         if ((!"CANCELLED".equals(nextStatus) && totalAmount < 0) || totalAmount > 100_000_000) {
             return ResponseEntity.badRequest().body(Map.of("error", "Tổng tiền đơn hàng không hợp lệ!"));
         }
+        if (!"CANCELLED".equals(nextStatus) && body.get("total_amount") != null && totalAmount > 0) {
+            OrderPriceValidator.PriceCheckResult priceCheck =
+                    priceValidator.validateOrderAmount(items, totalAmount, callerIsAdmin, true);
+            if (!priceCheck.valid()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", Objects.requireNonNullElse(priceCheck.errorMessage(), "Tổng tiền đơn hàng không hợp lệ!")
+                ));
+            }
+            totalAmount = priceCheck.verifiedTotal();
+        }
 
-        jdbcTemplate.update(
+        int updated = jdbcTemplate.update(
                 "UPDATE orders SET customer_name = ?, customer_phone = ?, address = ?, items = ?, total_amount = ?, status = ? WHERE id = ? AND status = 'WEB_BOOKING'",
                 customerName, customerPhone, address, items, totalAmount, nextStatus, orderId
         );
+        if (updated == 0) {
+            return ResponseEntity.status(409).body(Map.of(
+                    "error", "Lịch hẹn này vừa được nhân viên khác tiếp nhận!"
+            ));
+        }
 
         if (!customerPhone.isEmpty() && !address.isEmpty()) {
             Integer addrCount = jdbcTemplate.queryForObject(

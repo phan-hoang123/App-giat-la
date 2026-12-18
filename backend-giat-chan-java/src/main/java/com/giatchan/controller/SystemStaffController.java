@@ -1,5 +1,6 @@
 package com.giatchan.controller;
 
+import com.giatchan.security.AuditLogService;
 import com.giatchan.security.TokenStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -11,15 +12,18 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api")
+@SuppressWarnings("null")
 public class SystemStaffController {
 
     private final JdbcTemplate jdbcTemplate;
     private final TokenStore tokenStore;
+    private final AuditLogService auditLogService;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
 
-    public SystemStaffController(JdbcTemplate jdbcTemplate, TokenStore tokenStore) {
+    public SystemStaffController(JdbcTemplate jdbcTemplate, TokenStore tokenStore, AuditLogService auditLogService) {
         this.jdbcTemplate = jdbcTemplate;
         this.tokenStore = tokenStore;
+        this.auditLogService = auditLogService;
     }
 
     private TokenStore.SessionUser requireAdmin(HttpServletRequest request) {
@@ -30,19 +34,33 @@ public class SystemStaffController {
         return null;
     }
 
-    // 1. Lay danh sach nhan su va quyen tu bang users
+    private String maskStaffPhone(String rawPhone) {
+        if (rawPhone == null || rawPhone.isBlank()) return "---";
+        String clean = rawPhone.trim();
+        if (clean.length() < 7) return "***";
+        return clean.substring(0, 3) + "****" + clean.substring(clean.length() - 3);
+    }
+
+    // 1. Lay danh sach nhan su va quyen tu bang users (An bot SDT nhan su khac neu nguoi goi chi la STAFF)
     @GetMapping("/staff")
-    public ResponseEntity<?> getStaffList() {
+    public ResponseEntity<?> getStaffList(HttpServletRequest request) {
+        TokenStore.SessionUser caller = (request.getAttribute("currentUser") instanceof TokenStore.SessionUser u) ? u : null;
+        boolean callerIsAdmin = caller != null && "ADMIN".equalsIgnoreCase(caller.role());
+
         String sql = "SELECT id, phone, name, UPPER(IFNULL(role, 'STAFF')) AS role, created_at FROM users ORDER BY id ASC";
         List<Map<String, Object>> users = jdbcTemplate.queryForList(sql);
 
         List<Map<String, Object>> formatted = new ArrayList<>();
         for (Map<String, Object> u : users) {
             Map<String, Object> item = new HashMap<>();
+            Long uid = (u.get("id") instanceof Number n) ? n.longValue() : null;
+            String phone = u.get("phone") != null ? u.get("phone").toString() : "";
+            boolean isSelf = caller != null && Objects.equals(caller.id(), uid);
+
             String rawRole = u.get("role") != null ? u.get("role").toString().toUpperCase() : "STAFF";
             item.put("id", u.get("id"));
             item.put("name", u.get("name"));
-            item.put("phone", u.get("phone"));
+            item.put("phone", (callerIsAdmin || isSelf) ? phone : maskStaffPhone(phone));
             item.put("role", "ADMIN".equals(rawRole) ? "ADMIN" : "STAFF");
             item.put("active", 1);
             formatted.add(item);
@@ -53,7 +71,8 @@ public class SystemStaffController {
     // 2. Them nhan vien moi & cap quyen App/Web (Chi ADMIN)
     @PostMapping("/staff")
     public ResponseEntity<?> createOrUpdateStaff(@RequestBody Map<String, Object> body, HttpServletRequest request) {
-        if (requireAdmin(request) == null) {
+        TokenStore.SessionUser admin = requireAdmin(request);
+        if (admin == null) {
             return ResponseEntity.status(403).body(Map.of("error", "Không có quyền! Chỉ Quản lý (ADMIN) mới được quản lý nhân sự."));
         }
 
@@ -85,12 +104,16 @@ public class SystemStaffController {
             );
             // Thu hoi phien cu ngay lap tuc khi doi mat khau / quyen
             tokenStore.revokeSessionsByPhone(phone);
+            auditLogService.logEvent("STAFF_UPDATED", admin, String.valueOf(request.getAttribute("resolvedClientIp")),
+                    "phone:" + phone, "Updated role=" + role + " & revoked prior sessions");
             return ResponseEntity.ok(Map.of("message", "Đã cập nhật thông tin, quyền & làm mới phiên đăng nhập nhân sự!"));
         } else {
             jdbcTemplate.update(
                     "INSERT INTO users (phone, name, password, role) VALUES (?, ?, ?, ?)",
                     phone, name, hashedPassword, role
             );
+            auditLogService.logEvent("STAFF_CREATED", admin, String.valueOf(request.getAttribute("resolvedClientIp")),
+                    "phone:" + phone, "Created role=" + role);
             return ResponseEntity.ok(Map.of("message", "Đã thêm nhân viên thành công!"));
         }
     }
@@ -114,6 +137,8 @@ public class SystemStaffController {
 
         // Thu hoi ngay toan bo token cua tai khoan vua bi doi quyen
         tokenStore.revokeSessionsByUserId(userId);
+        auditLogService.logEvent("STAFF_ROLE_TOGGLED", admin, String.valueOf(request.getAttribute("resolvedClientIp")),
+                "userId:" + userId, "Toggled ADMIN/STAFF & revoked sessions");
         return ResponseEntity.ok(Map.of("message", "Đã chuyển đổi quyền ADMIN / STAFF & thu hồi phiên cũ!"));
     }
 
@@ -140,7 +165,10 @@ public class SystemStaffController {
         if (added <= 0 || added > 10000) {
             return ResponseEntity.badRequest().body(Map.of("error", "Số lượng nhập kho phải từ 1 đến 10.000!"));
         }
-        jdbcTemplate.update("UPDATE inventory SET stock = stock + ? WHERE id = ?", added, id);
+        int updated = jdbcTemplate.update("UPDATE inventory SET stock = stock + ? WHERE id = ?", added, id);
+        if (updated == 0) {
+            return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy vật tư trong kho!"));
+        }
         return ResponseEntity.ok(Map.of("message", "Đã nhập kho thành công!"));
     }
 
@@ -149,7 +177,23 @@ public class SystemStaffController {
         if (requireAdmin(request) == null) {
             return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới được xuất trừ kho vật tư!"));
         }
-        jdbcTemplate.update("UPDATE inventory SET stock = GREATEST(stock - 1, 0) WHERE id = ?", id);
+        int updated = jdbcTemplate.update("UPDATE inventory SET stock = GREATEST(stock - 1, 0) WHERE id = ?", id);
+        if (updated == 0) {
+            return ResponseEntity.status(404).body(Map.of("error", "Không tìm thấy vật tư trong kho!"));
+        }
         return ResponseEntity.ok(Map.of("message", "Đã trừ kho thành công!"));
+    }
+
+    // 5. API Tra cuu Nhat ky Kiem toan Bao mat ben vung (Chi ADMIN)
+    @GetMapping("/audit-logs")
+    public ResponseEntity<?> getAuditLogs(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String action,
+            HttpServletRequest request) {
+        if (requireAdmin(request) == null) {
+            return ResponseEntity.status(403).body(Map.of("error", "Chỉ Quản lý (ADMIN) mới được xem nhật ký kiểm toán bảo mật!"));
+        }
+        return ResponseEntity.ok(auditLogService.queryLogs(page, size, action));
     }
 }

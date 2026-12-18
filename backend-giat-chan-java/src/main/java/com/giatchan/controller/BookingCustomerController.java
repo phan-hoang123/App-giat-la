@@ -1,11 +1,16 @@
 package com.giatchan.controller;
 
+import com.giatchan.security.OrderPriceValidator;
+import com.giatchan.security.TokenStore;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDateTime;
@@ -14,12 +19,18 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api")
+@SuppressWarnings("null")
 public class BookingCustomerController {
 
-    private final JdbcTemplate jdbcTemplate;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-    public BookingCustomerController(JdbcTemplate jdbcTemplate) {
+    private final JdbcTemplate jdbcTemplate;
+    private final OrderPriceValidator priceValidator;
+
+    public BookingCustomerController(JdbcTemplate jdbcTemplate, OrderPriceValidator priceValidator) {
         this.jdbcTemplate = jdbcTemplate;
+        this.priceValidator = priceValidator;
     }
 
     private String normalizePhone(String raw) {
@@ -95,11 +106,17 @@ public class BookingCustomerController {
         return withoutPrivateNote.isEmpty() ? "Giặt chăn & chăm sóc vải" : withoutPrivateNote;
     }
 
+    private String randomWebCodeCandidate() {
+        StringBuilder sb = new StringBuilder("TD-");
+        for (int i = 0; i < 8; i++) {
+            sb.append(CODE_ALPHABET.charAt(SECURE_RANDOM.nextInt(CODE_ALPHABET.length())));
+        }
+        return sb.toString();
+    }
+
     private String generateUniqueWebCode() {
         for (int attempt = 0; attempt < 5; attempt++) {
-            String suffix = Long.toString(System.currentTimeMillis() % 1000000, 36).toUpperCase();
-            while (suffix.length() < 4) suffix = "0" + suffix;
-            String candidate = "TD-" + suffix + (int) (Math.random() * 90 + 10);
+            String candidate = randomWebCodeCandidate();
             Integer count = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM orders WHERE order_code = ?",
                     Integer.class, candidate
@@ -108,10 +125,11 @@ public class BookingCustomerController {
                 return candidate;
             }
         }
-        return "TD-" + (System.currentTimeMillis() % 10000000);
+        return randomWebCodeCandidate();
     }
 
     // 1. API CONG KHAI: Khach hang dat lich lay do tu Web gioi thieu doanh nghiep
+    @Transactional
     @PostMapping("/public/bookings")
     public ResponseEntity<?> createPublicBooking(@RequestBody Map<String, Object> body) {
         // Bay chong bot tu dong (Honeypot): nguoi that khong bao gio dien truong an nay
@@ -169,15 +187,17 @@ public class BookingCustomerController {
             servicesText = "Giặt chăn & chăm sóc vải";
         }
 
-        int estimate = 0;
+        int clientEstimate = 0;
         if (body.get("estimate") != null && !body.get("estimate").toString().isBlank()) {
             try {
                 int parsed = (int) Math.round(Double.parseDouble(body.get("estimate").toString().trim()));
-                estimate = Math.max(0, Math.min(parsed, 50_000_000));
+                clientEstimate = Math.max(0, Math.min(parsed, 50_000_000));
             } catch (Exception ignored) {
-                estimate = 0;
+                clientEstimate = 0;
             }
         }
+        // Tu tinh lai don gia phia Server doi chieu MySQL `prices`, chong gia mao estimate tu Client cong khai
+        int estimate = priceValidator.computeVerifiedPublicEstimate(servicesText, clientEstimate);
 
         String fullAddress = rawAddress;
         if (!district.isEmpty() && !rawAddress.toLowerCase().contains(district.toLowerCase())) {
@@ -198,7 +218,7 @@ public class BookingCustomerController {
 
         String requestedCode = body.get("order_code") != null ? body.get("order_code").toString().trim().toUpperCase() : "";
         String orderCode;
-        if (requestedCode.matches("^TD-[A-Z0-9]{4,12}$")) {
+        if (requestedCode.matches("^TD-[A-Z2-9]{8,14}$")) {
             Integer dup = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM orders WHERE order_code = ?",
                     Integer.class, requestedCode
@@ -238,7 +258,8 @@ public class BookingCustomerController {
             );
         }
 
-        Number newId = keyHolder.getKey() != null ? keyHolder.getKey().longValue() : 0;
+        Number generatedKey = keyHolder.getKey();
+        long newId = generatedKey != null ? generatedKey.longValue() : 0L;
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("message", "Đặt lịch thành công!");
         resp.put("id", newId);
@@ -308,12 +329,36 @@ public class BookingCustomerController {
     // 3. API CONG KHAI: Bang gia niem yet tu MySQL
     @GetMapping("/public/prices")
     public ResponseEntity<?> getPublicPrices() {
-        return ResponseEntity.ok(jdbcTemplate.queryForList("SELECT id, name, price FROM prices"));
+        return ResponseEntity.ok(jdbcTemplate.queryForList("SELECT id, name, price FROM prices ORDER BY id ASC"));
     }
 
-    // 4. API QUAN LY KHACH HANG CRM & THONG KE DAT LICH WEB (STAFF & ADMIN — Yeu cau Bearer Token)
+    // 3b. API CONG KHAI: Thong ke tong quan thuc te tu MySQL (khong lo thong tin ca nhan)
+    @GetMapping("/public/summary")
+    public ResponseEntity<?> getPublicSummary() {
+        Integer totalOrders = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM orders WHERE UPPER(IFNULL(status, '')) <> 'CANCELLED'",
+                Integer.class
+        );
+        Integer completedOrders = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM orders WHERE UPPER(IFNULL(status, '')) = 'COMPLETED'",
+                Integer.class
+        );
+        Integer totalServices = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM prices",
+                Integer.class
+        );
+        return ResponseEntity.ok(Map.of(
+                "totalOrders", totalOrders != null ? totalOrders : 0,
+                "completedOrders", completedOrders != null ? completedOrders : 0,
+                "totalServices", totalServices != null ? totalServices : 0
+        ));
+    }
+
+    // 4. API QUAN LY KHACH HANG CRM & THONG KE DAT LICH WEB (STAFF & ADMIN — Yeu cau Bearer Token; thu hep tong chi tieu nhay cam neu la STAFF)
     @GetMapping("/customers")
-    public ResponseEntity<?> getCustomersSummary() {
+    public ResponseEntity<?> getCustomersSummary(HttpServletRequest request) {
+        Object attr = request.getAttribute("currentUser");
+        boolean callerIsAdmin = attr instanceof TokenStore.SessionUser u && "ADMIN".equalsIgnoreCase(u.role());
         List<Map<String, Object>> orders = jdbcTemplate.queryForList(
                 "SELECT * FROM orders ORDER BY created_at DESC"
         );
@@ -422,6 +467,10 @@ public class BookingCustomerController {
             boolean isAgent = (boolean) c.get("isAgent");
             boolean isVip = !isAgent && (spent >= 1000000 || count >= 5);
             c.put("isVip", isVip);
+            if (!callerIsAdmin) {
+                // STAFF chi can danh ba lien he & phan loai VIP/Dai ly, khong lo doanh so tich luy toan tiem
+                c.put("totalSpent", 0);
+            }
         }
 
         customers.sort((a, b) -> {
