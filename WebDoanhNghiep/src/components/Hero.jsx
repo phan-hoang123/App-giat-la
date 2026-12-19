@@ -256,7 +256,7 @@ export default function Hero() {
 
   return (
     <section id="top" ref={root} className="relative z-0 bg-cream-2">
-      <div ref={inner} className="mesh-cream grain relative min-h-[100svh] origin-top overflow-hidden will-change-transform">
+      <div ref={inner} className="mesh-cream grain relative origin-top overflow-hidden will-change-transform lg:min-h-[min(100svh,880px)]">
         {/* SVG displacement – chỉ render trên desktop có chuột để tiết kiệm pin & GPU điện thoại */}
         {fine && (
           <svg className="pointer-events-none absolute size-0" aria-hidden="true">
@@ -285,7 +285,7 @@ export default function Hero() {
           ))}
         </div>
 
-        <div className="container-x relative grid min-h-[100svh] grid-cols-1 items-center gap-8 pb-12 pt-22 sm:gap-10 sm:pt-32 lg:grid-cols-12 lg:gap-6 lg:pb-16">
+        <div className="container-x relative grid grid-cols-1 items-start gap-8 pb-12 pt-22 sm:gap-10 sm:pt-32 lg:min-h-[min(100svh,880px)] lg:grid-cols-12 lg:items-center lg:gap-6 lg:pb-16">
           {/* Nội dung */}
           <div className="relative z-30 lg:col-span-7">
             <div className="hero-fade glass mb-5 inline-flex max-w-full items-center gap-2 rounded-full py-1.5 pl-2.5 pr-3.5 text-xs font-semibold text-slate-700 sm:mb-7 sm:text-[13px]">
