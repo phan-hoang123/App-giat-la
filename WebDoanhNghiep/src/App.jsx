@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { gsap, ScrollTrigger } from './lib/gsap';
-import Preloader from './components/Preloader';
+import { ScrollTrigger } from './lib/gsap';
 import CustomCursor from './components/CustomCursor';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
@@ -25,26 +24,17 @@ function checkIsAdminUrl() {
   );
 }
 
-let hasRevealedSiteOnce = false;
-
-function Site({ skipIntro = false, jumpToBooking = false, onConsumedJump }) {
+function Site({ jumpToBooking = false, onConsumedJump }) {
   const { setReady, scrollTo } = useApp();
-  const shellRef = useRef(null);
-  const [loading, setLoading] = useState(() => !skipIntro && !hasRevealedSiteOnce);
 
   useLayoutEffect(() => {
-    if (!loading) {
-      setReady(true);
-      requestAnimationFrame(() => ScrollTrigger.refresh());
-      return;
-    }
-    if (shellRef.current) {
-      gsap.set(shellRef.current, { clipPath: 'circle(0px at 50% 50vh)' });
-    }
-  }, [loading, setReady]);
+    setReady(true);
+    const raf = requestAnimationFrame(() => ScrollTrigger.refresh());
+    return () => cancelAnimationFrame(raf);
+  }, [setReady]);
 
   useEffect(() => {
-    if (jumpToBooking && !loading) {
+    if (jumpToBooking) {
       const t = setTimeout(() => {
         scrollTo('#dat-lich');
         onConsumedJump?.();
@@ -52,33 +42,11 @@ function Site({ skipIntro = false, jumpToBooking = false, onConsumedJump }) {
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [jumpToBooking, loading, scrollTo, onConsumedJump]);
-
-  const reveal = () => {
-    const el = shellRef.current;
-    if (!el) return;
-    hasRevealedSiteOnce = true;
-    const r = Math.ceil(Math.hypot(window.innerWidth, window.innerHeight)) + 40;
-    setTimeout(() => setReady(true), 450);
-    gsap.to(el, {
-      clipPath: `circle(${r}px at 50% 50vh)`,
-      duration: 1.35,
-      ease: 'expo.inOut',
-      overwrite: true,
-      onComplete: () => {
-        gsap.set(el, { clearProps: 'clipPath' });
-        el.style.clipPath = '';
-        el.style.webkitClipPath = '';
-        setLoading(false);
-        requestAnimationFrame(() => ScrollTrigger.refresh());
-      },
-    });
-  };
+  }, [jumpToBooking, scrollTo, onConsumedJump]);
 
   return (
     <>
-      {loading && <Preloader onReveal={reveal} />}
-      <div ref={shellRef} className="relative z-10 bg-cream">
+      <div className="relative z-10 bg-cream">
         <Navbar />
         <main>
           <Hero />
@@ -100,7 +68,6 @@ function Site({ skipIntro = false, jumpToBooking = false, onConsumedJump }) {
 
 export default function App() {
   const [isAdmin, setIsAdmin] = useState(checkIsAdminUrl);
-  const [returnedFromAdmin, setReturnedFromAdmin] = useState(false);
   const [jumpToBooking, setJumpToBooking] = useState(false);
 
   useEffect(() => {
@@ -120,13 +87,11 @@ export default function App() {
 
   const backToSite = useCallback(() => {
     window.history.pushState({}, '', '/');
-    setReturnedFromAdmin(true);
     setIsAdmin(false);
   }, []);
 
   const openBookingOnSite = useCallback(() => {
     window.history.pushState({}, '', '/#dat-lich');
-    setReturnedFromAdmin(true);
     setJumpToBooking(true);
     setIsAdmin(false);
   }, []);
@@ -143,7 +108,6 @@ export default function App() {
   return (
     <AppProvider onOpenAdmin={openAdmin}>
       <Site
-        skipIntro={returnedFromAdmin}
         jumpToBooking={jumpToBooking}
         onConsumedJump={() => setJumpToBooking(false)}
       />
