@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { gsap } from '../lib/gsap';
 import { useApp } from '../context/AppContext';
 import { useFinePointer } from '../hooks/useMedia';
@@ -56,7 +56,6 @@ const BUBBLES = [
 
 export default function Hero() {
   const {
-    ready,
     brand: ctxBrand,
     priceList,
     priceGroups,
@@ -171,32 +170,32 @@ export default function Hero() {
     };
   }, [myDeviceOrder, calcSelection, openTracker, scrollTo]);
 
-  // Trạng thái ban đầu (trước khi preloader mở màn)
-  useLayoutEffect(() => {
-    if (!root.current) return undefined;
-    const ctx = gsap.context(() => {
-      gsap.set('.hero-line .line-inner', { yPercent: 115 });
-      gsap.set('.hero-fade', { autoAlpha: 0, y: 28 });
-      gsap.set('.hero-visual', { clipPath: 'inset(100% 0% 0% 0% round 999px)' });
-      gsap.set('.hero-visual-img', { scale: 1.35 });
-      gsap.set('.hero-bubble', { scale: 0, autoAlpha: 0 });
-    }, root.current);
-    return () => ctx.revert();
-  }, []);
+  // // Trạng thái ban đầu (trước khi preloader mở màn)
+  // useLayoutEffect(() => {
+  //   if (!root.current) return undefined;
+  //   const ctx = gsap.context(() => {
+  //     gsap.set('.hero-line .line-inner', { yPercent: 115 });
+  //     gsap.set('.hero-fade', { autoAlpha: 0, y: 28 });
+  //     gsap.set('.hero-visual', { clipPath: 'inset(100% 0% 0% 0% round 999px)' });
+  //     gsap.set('.hero-visual-img', { scale: 1.35 });
+  //     gsap.set('.hero-bubble', { scale: 0, autoAlpha: 0 });
+  //   }, root.current);
+  //   return () => ctx.revert();
+  // }, []);
 
-  // Intro: Masked line reveal + bong bóng
-  useEffect(() => {
-    if (!ready || !root.current) return undefined;
-    const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
-      tl.to('.hero-line .line-inner', { yPercent: 0, duration: 1.4, stagger: 0.13 })
-        .to('.hero-visual', { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 1.6, ease: 'expo.inOut' }, 0)
-        .to('.hero-visual-img', { scale: 1.12, duration: 2.2 }, 0.1)
-        .to('.hero-fade', { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.08 }, 0.45)
-        .to('.hero-bubble', { scale: 1, autoAlpha: 1, duration: 1.4, stagger: 0.06, ease: 'elastic.out(1, 0.6)' }, 0.5);
-    }, root.current);
-    return () => ctx.revert();
-  }, [ready]);
+  // // Intro: Masked line reveal + bong bóng
+  // useEffect(() => {
+  //   if (!ready || !root.current) return undefined;
+  //   const ctx = gsap.context(() => {
+  //     const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
+  //     tl.to('.hero-line .line-inner', { yPercent: 0, duration: 1.4, stagger: 0.13 })
+  //       .to('.hero-visual', { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 1.6, ease: 'expo.inOut' }, 0)
+  //       .to('.hero-visual-img', { scale: 1.12, duration: 2.2 }, 0.1)
+  //       .to('.hero-fade', { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.08 }, 0.45)
+  //       .to('.hero-bubble', { scale: 1, autoAlpha: 1, duration: 1.4, stagger: 0.06, ease: 'elastic.out(1, 0.6)' }, 0.5);
+  //   }, root.current);
+  //   return () => ctx.revert();
+  // }, [ready]);
 
   // Scroll: parallax + sticky overlap chỉ bật trên màn hình lớn (>= 1024px) để cuộn điện thoại mượt 60fps
   useEffect(() => {

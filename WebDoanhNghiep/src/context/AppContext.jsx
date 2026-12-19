@@ -17,7 +17,7 @@ import {
 const AppContext = createContext(null);
 
 export function AppProvider({ children, onOpenAdmin }) {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(true);
   const [lenis, setLenis] = useState(null);
   const [modal, setModal] = useState({ open: false, preset: null });
   const [tracker, setTracker] = useState({ open: false, query: '' });
@@ -111,7 +111,7 @@ export function AppProvider({ children, onOpenAdmin }) {
       touchMultiplier: 1,
     });
     l.scrollTo(0, { immediate: true, force: true });
-    l.stop(); // khoá cuộn trong lúc preloader chạy
+    //l.stop(); // khoá cuộn trong lúc preloader chạy
     l.on('scroll', ScrollTrigger.update);
     const tick = (time) => l.raf(time * 1000);
     gsap.ticker.add(tick);
