@@ -63,7 +63,7 @@ export function AppProvider({ children, onOpenAdmin }) {
 
   useEffect(() => {
     if (typeof document !== 'undefined' && brand?.fullName) {
-      document.title = `${brand.fullName} — Giặt Chăn Ga Gối Đệm & Quần Áo | ${brand.hotline}`;
+      document.title = `${brand.fullName} — Dịch Vụ Giặt Chăn Ga Gối Đệm, Rèm Thảm & Quần Áo`;
     }
   }, [brand]);
 
