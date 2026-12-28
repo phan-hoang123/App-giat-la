@@ -1,4 +1,4 @@
-package com.giatchan.exception;
+package com.giatchan.common.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -19,12 +19,17 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<Map<String, Object>> handleApiException(ApiException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Map.of("error", ex.getMessage()));
+    }
+
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class
     })
-    public ResponseEntity<?> handleBadClientInput(Exception ex, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> handleBadClientInput(Exception ex, HttpServletRequest request) {
         log.warn("[BAD_REQUEST] {} {} - {}", request.getMethod(), request.getRequestURI(), ex.getClass().getSimpleName());
         return ResponseEntity.badRequest().body(Map.of(
                 "error", "Dữ liệu yêu cầu không đúng định dạng hoặc thiếu tham số bắt buộc!"
@@ -32,14 +37,14 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+    public ResponseEntity<Map<String, Object>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
         return ResponseEntity.status(405).body(Map.of(
                 "error", "Phương thức HTTP không được hỗ trợ cho đường dẫn này!"
         ));
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<?> handleAllExceptions(Exception ex, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> handleAllExceptions(Exception ex, HttpServletRequest request) {
         String errorId = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         log.error("[ERR-{}] Unhandled exception at {} {}", errorId, request.getMethod(), request.getRequestURI(), ex);
         return ResponseEntity.status(500).body(Map.of(

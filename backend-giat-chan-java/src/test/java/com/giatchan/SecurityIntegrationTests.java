@@ -1,16 +1,33 @@
 package com.giatchan;
 
-import com.giatchan.controller.AuthController;
-import com.giatchan.controller.BookingCustomerController;
-import com.giatchan.controller.FinanceController;
-import com.giatchan.controller.OrderController;
-import com.giatchan.controller.SystemStaffController;
-import com.giatchan.exception.GlobalExceptionHandler;
+import com.giatchan.auditlog.controller.AuditLogController;
+import com.giatchan.auth.controller.AuthController;
+import com.giatchan.auth.repository.UserRepository;
+import com.giatchan.auth.service.AuthService;
+import com.giatchan.booking.controller.PublicBookingController;
+import com.giatchan.booking.service.PublicBookingService;
+import com.giatchan.common.config.SecurityBeanConfig;
+import com.giatchan.common.exception.GlobalExceptionHandler;
+import com.giatchan.customer.controller.CustomerController;
+import com.giatchan.customer.repository.AddressRepository;
+import com.giatchan.customer.service.CustomerService;
 import com.giatchan.filter.AuthFilter;
+import com.giatchan.finance.controller.FinanceController;
+import com.giatchan.finance.repository.PriceRepository;
+import com.giatchan.finance.repository.TransactionRepository;
+import com.giatchan.finance.service.FinanceService;
+import com.giatchan.inventory.controller.InventoryController;
+import com.giatchan.inventory.repository.InventoryRepository;
+import com.giatchan.inventory.service.InventoryService;
+import com.giatchan.order.controller.OrderController;
+import com.giatchan.order.repository.OrderRepository;
+import com.giatchan.order.service.OrderService;
 import com.giatchan.security.AuditLogService;
 import com.giatchan.security.OrderPriceValidator;
 import com.giatchan.security.RateLimiter;
 import com.giatchan.security.TokenStore;
+import com.giatchan.staff.controller.StaffController;
+import com.giatchan.staff.service.StaffService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,18 +65,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = {
         AuthController.class,
-        OrderController.class,
+        StaffController.class,
+        InventoryController.class,
+        AuditLogController.class,
         FinanceController.class,
-        BookingCustomerController.class,
-        SystemStaffController.class
+        OrderController.class,
+        CustomerController.class,
+        PublicBookingController.class
 })
 @Import({
+        // Common & Security
+        SecurityBeanConfig.class,
+        GlobalExceptionHandler.class,
         AuthFilter.class,
         TokenStore.class,
         RateLimiter.class,
         OrderPriceValidator.class,
         AuditLogService.class,
-        GlobalExceptionHandler.class
+        // Repositories
+        UserRepository.class,
+        InventoryRepository.class,
+        TransactionRepository.class,
+        PriceRepository.class,
+        OrderRepository.class,
+        AddressRepository.class,
+        // Services
+        AuthService.class,
+        StaffService.class,
+        InventoryService.class,
+        FinanceService.class,
+        OrderService.class,
+        CustomerService.class,
+        PublicBookingService.class
 })
 @SuppressWarnings({"null", "unchecked"})
 class SecurityIntegrationTests {
